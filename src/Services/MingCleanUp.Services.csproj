@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Core/MingCleanUp.Core.csproj" />
+    <ProjectReference Include="../Bridge/MingCleanUp.Bridge.csproj" />
   </ItemGroup>
 </Project>

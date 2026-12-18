@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Threading;
-using MingCleanUp.Core;
+using System.Windows.Controls;
 using MingCleanUp.Services;
 using static MingCleanUp.Visuals;
 
@@ -11,8 +9,25 @@ namespace MingCleanUp;
 
 public partial class MainWindow
 {
-    readonly Func<string, IAnalysisProvider> createAnalysis;
+    readonly Func<AgentBinding, IAnalysisProvider> createAnalysis;
     readonly Dictionary<string, AgentAdvice> advice = new(StringComparer.Ordinal);
+    AgentBinding binding;
+    ScanCatalog? catalog;
+    InventoryReview? review;
+    InventoryProgress? latestQuery;
+    CancellationTokenSource? analyzing;
+    readonly HashSet<Task> pendingReviews = [];
+    readonly Stopwatch analysisClock = new();
+    TextBlock? analysisElapsed;
+    bool closingAnalysis;
+    string? analysisFailure;
+    event Action? AdviceChanged;
+
+    string AgentCaption => binding.Local ? "仅本地" : !binding.Ready ? "设置助手" :
+        binding.Agent switch { "doubao" => "豆包", "dsh" => "DSH", _ => binding.Name };
+    string AnalysisHint => binding.Local ? "仅在本机扫描，文件不会自动删除。" : !binding.Ready ?
+        "首次扫描时可设置自动分析助手，也可仅在本机扫描。" :
+        $"扫描后由 {AgentCaption} 自动分析{(binding.IncludeNames ? "，包含文件名" : "，不发送文件名")}。处置文件需本人确认。";
 
     static string TierName(AdviceTier tier) => tier switch
     {
@@ -24,127 +39,180 @@ public partial class MainWindow
     static StackPanel AdviceDetails(AgentAdvice item)
     {
         var heading = Cols(-1, 0);
-        heading.Put(T(item.Provider + " 建议", 13, "#6356AA", true));
+        heading.Put(T(item.Provider + (item.Shared ? " 同类建议" : " 单项建议"), 13, "#6356AA", true));
         heading.Put(Tag(TierName(item.Tier), "#6356AA", "#F4F2FB"), 1);
         return Stack(heading, T(item.Title, 14, Ink, true, true).Space(top: 7),
             T(item.Reason, 12.5, Sub, wrap: true).Space(top: 6),
             T("核对方法", 12, Ink, true).Space(top: 10), T(item.Check, 12.5, Sub, wrap: true).Space(top: 4));
     }
 
-    Border AnalysisSummary()
+    bool SwitchAssistant(bool beforeScan = false)
     {
-        var line = Cols(-1, 0);
-        var counts = string.Join("    ", Enum.GetValues<AdviceTier>().Select(t =>
-            $"{TierName(t)} {advice.Values.Count(a => a.Tier == t):N0}"));
-        line.Put(Stack(T($"AI 已分析 {advice.Count:N0} 项", 14, Ink, true),
-            T(counts, 12.5, Sub).Space(top: 5)).Space(right: 8));
-        line.Put(Button("查看建议", ShowAdvice, "Quiet", "\uE8A5"), 1);
-        var box = Box(line, Paper, 12, line: true);
-        box.Padding = new Thickness(19, 13, 13, 13);
-        return box.Space(top: 14);
+        if (op != null) return false;
+        var dialog = new AnalysisDialog(this, binding, createAnalysis, catalog != null && !beforeScan);
+        if (dialog.ShowDialog() != true) return false;
+        if (binding == dialog.Choice) return true;
+        try { dialog.Choice.Save(store); }
+        catch (Exception ex) { Error(ex); return false; }
+        ClearAnalysis(false);
+        binding = dialog.Choice;
+        if (!beforeScan)
+        {
+            if (page != ViewId.Settings) Navigate(page, false);
+            _ = StartAnalysis();
+        }
+        return true;
     }
 
-    void ShowAdvice()
+    void ClearAnalysis(bool closeCatalog)
     {
-        if (report == null) return;
-        var files = report.Items.Where(f => advice.ContainsKey(f.Path))
-            .OrderBy(f => advice[f.Path].Tier).ThenByDescending(f => f.Size).ToArray();
-        var list = new ListBox
+        var previous = analyzing;
+        analyzing = null;
+        previous?.Cancel();
+        latestQuery = null;
+        review = null;
+        analysisFailure = null;
+        advice.Clear();
+        if (closeCatalog)
         {
-            BorderThickness = new Thickness(0), ItemsSource = files.Select(f => new ResultLine(this, f)).ToArray(),
-            ItemTemplate = (DataTemplate)FindResource("AdviceRow"), ItemContainerStyle = (Style)FindResource("FlatItem"),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0
+            catalog?.Dispose();
+            catalog = null;
+        }
+    }
+
+    async Task StopBeforeExit()
+    {
+        closingAnalysis = true;
+        IsEnabled = false;
+        Notice("正在关闭分析助手…");
+        ClearAnalysis(false);
+        var cleanup = Task.WhenAll(pendingReviews);
+        await Dispatcher.Yield();
+        try { await cleanup.WaitAsync(TimeSpan.FromSeconds(8)); }
+        catch (Exception) { /* No recommendations can be accepted after cancellation. */ }
+        pendingReviews.Clear();
+        Close();
+    }
+
+    void UpdateAdvice()
+    {
+        advice.Clear();
+        if (catalog == null || review?.Complete != true || report == null) return;
+        foreach (var f in report.Items)
+        {
+            if (!IsKept(f) && catalog.Display.TryGetValue(f.Path, out var row) && review.For(row) is { } item)
+                advice[f.Path] = item;
+        }
+    }
+
+    async Task StartAnalysis()
+    {
+        if (catalog == null || catalog.Count == 0 || !binding.Ready || analyzing != null || op != null) return;
+        var snapshot = catalog;
+        var choice = binding;
+        using var source = new CancellationTokenSource();
+        analyzing = source;
+        analysisClock.Restart();
+        var clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        clock.Tick += (_, _) =>
+        {
+            if (analyzing == source && analysisElapsed != null) analysisElapsed.Text = analysisClock.Elapsed.ToString(@"mm\:ss");
         };
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
-        var target = T("选择文件可查看建议", 13, Sub, wrap: true);
-        var open = Button("查看文件详情", () =>
+        clock.Start();
+        latestQuery = null;
+        analysisFailure = null;
+        review = null;
+        RefreshAgentBar();
+        var progress = new Progress<InventoryProgress>(p =>
         {
-            if (list.SelectedItem is not ResultLine line) return;
-            Window.GetWindow(list)?.Close();
-            var view = ViewOf(line.File.Category);
-            projectTab = ProjectTab.All;
-            query = selectedGroup = "";
-            sizeFilter = 0;
-            sortMode = 4;
-            focusPath = line.File.Path;
-            Navigate(view, false);
-        }, "Solid");
-        var bottom = Cols(-1, 0);
-        bottom.Put(target.Space(right: 12));
-        bottom.Put(open, 1);
-        void Show()
-        {
-            if (list.SelectedItem is not ResultLine row) return;
-            target.Text = advice[row.File.Path].Reason;
-            target.ToolTip = target.Text;
-        }
-        list.SelectionChanged += (_, _) => Show();
-        Show();
-        var grid = Rows(-1, 0);
-        grid.Put(list);
-        grid.Put(bottom.Space(top: 12), 0, 1);
-        OpenPanel("本次 AI 建议", grid);
-    }
-
-    async Task Analyze(Finding? single = null)
-    {
-        if (report == null || op != null) return;
-        var protectedFiles = settings.Published.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IEnumerable<Finding> scope = single != null ? [single] :
-            rows != null ? rows.Items.OfType<ResultLine>().Select(r => r.File) : report.Items;
-        var pending = scope.Where(f => !protectedFiles.Contains(f.Path) &&
-            (single != null || !advice.ContainsKey(f.Path))).ToArray();
-        if (pending.Length == 0)
-        {
-            Notice("当前范围没有待分析项。可在文件详情中重新分析单项。");
-            return;
-        }
-        var description = single != null ? "当前项目" : page == ViewId.Home
-            ? $"各分类轮流取样    待分析 {pending.Length:N0} 项" : $"按筛选结果顺序    待分析 {pending.Length:N0} 项";
-        if (single == null && page == ViewId.Home)
-            pending = AgentPlan.Prioritize(pending).Take(AgentPlan.MaxItems).ToArray();
-
-        var provider = createAnalysis(settings.CodexModel);
-        var dialog = new AnalysisDialog(this, provider, description, pending, report.Items, keepers);
-        if (dialog.ShowDialog() != true) return;
-        var plan = dialog.Plan;
-        var source = Begin(provider.Name + " 正在分析", "保留本地规则与手动选择，不会移动或删除文件。");
-        var cancel = Button("停止分析", () => source.Cancel(), "Action", "\uE711");
-        Tools.Children.Add(cancel);
-        var stage = T("正在准备文件信息…", 18, Ink, true);
-        var amount = T("", 13, Sub);
-        var elapsed = T("", 13, Sub);
-        var clock = Stopwatch.StartNew();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => elapsed.Text = $"已用 {clock.Elapsed:mm\\:ss}    正在等待 {provider.Name}，可随时停止";
-        timer.Start();
-        var bar = new ProgressBar { IsIndeterminate = true, Height = 4, Foreground = Brush(Blue),
-            Background = Brush(Sky), BorderThickness = new Thickness(0) };
-        var panel = Stack(Mascot(100).Space(bottom: 18), stage, amount.Space(top: 9), bar.Space(0, 20, 0, 15), elapsed);
-        panel.MaxWidth = 535;
-        panel.VerticalAlignment = VerticalAlignment.Center;
-        foreach (var line in panel.Children.OfType<TextBlock>()) line.TextAlignment = TextAlignment.Center;
-        Body.Children.Add(Box(panel, Paper, 14, 20, true));
-        var progress = new Progress<AnalysisProgress>(p =>
-        {
-            if (!ReferenceEquals(op, source)) return;
-            stage.Text = $"正在分析第 {p.Batch} / {p.TotalBatches} 批";
-            amount.Text = $"已收到 {p.Completed} 项建议    本次共 {p.Requested} 项";
+            if (analyzing != source) return;
+            latestQuery = p;
+            RefreshAgentBar();
         });
+        var job = Task.Run(() => AgentReview.RunAsync(createAnalysis(choice), snapshot, choice.IncludeNames, progress, source.Token));
+        pendingReviews.Add(job);
         try
         {
-            var result = await Task.Run(() => AgentReview.RunAsync(provider, plan, progress, source.Token));
-            foreach (var (path, item) in result.Advice) advice[path] = item;
-            var count = result.Advice.Count;
-            var prefix = result.Cancelled ? "已停止分析。" : result.Failure ?? "";
-            Notice(prefix + $"收到 {count} / {plan.Length} 项建议。" +
-                (count < plan.Length ? "其余项目保留原有判断。" : "可在文件详情查看。"));
+            var result = await job;
+            if (analyzing != source) return;
+            if (source.IsCancellationRequested || result.Cancelled) analysisFailure = "已停止分析，保留本地扫描结果。";
+            else if (result.Complete) review = result;
+            else analysisFailure = result.Error ?? "未收到完整建议，保留本地扫描结果。";
         }
-        catch { Notice("分析未完成，已保留原有判断。"); }
+        catch
+        {
+            if (analyzing == source) analysisFailure = "无法启动助手，请检查配置。";
+        }
         finally
         {
-            timer.Stop();
-            Finish(page);
+            clock.Stop();
+            pendingReviews.Remove(job);
+            if (analyzing == source)
+            {
+                analyzing = null;
+                UpdateAdvice();
+                RefreshAgentBar();
+                if (rows != null)
+                {
+                    foreach (var row in rows.Items.OfType<ResultLine>()) row.Update();
+                    UpdateCounts();
+                    if (!previewOpen && sortMode == 4) FilterResults();
+                    else if (!previewOpen && rows.SelectedItem is ResultLine current) Inspect(current.File);
+                }
+                AdviceChanged?.Invoke();
+            }
         }
+    }
+
+    void RefreshAgentBar()
+    {
+        AgentBar.Visibility = Visibility.Collapsed;
+        AgentBar.Child = null;
+        analysisElapsed = null;
+        if (op != null || page != ViewId.Home && !IsCategory(page) || report == null) return;
+        if (catalog == null)
+        {
+            AgentBar.Child = T("保护清单已更新，旧索引已关闭。其他文件的选择仍有效，重新扫描后更新全量清单。", 12.5, Sub, wrap: true);
+            AgentBar.Visibility = Visibility.Visible;
+            return;
+        }
+        var line = Cols(-1, 0, 0);
+        string title, detail;
+        string limits = $"排除 {catalog.Excluded:N0} 个文件    跳过 {catalog.Skipped:N0} 处";
+        if (analyzing is { } active)
+        {
+            title = $"{AgentCaption} 正在分析全部 {catalog.Count:N0} 项";
+            detail = latestQuery == null ? "正在连接助手，可先查看本地结果" :
+                $"{latestQuery.Phase}    查询 {latestQuery.Queries:N0} 次    已查阅 {latestQuery.FilesExamined:N0} 项明细";
+            line.Put(Button("停止分析", active.Cancel, "Quiet"), 1);
+        }
+        else if (analysisFailure != null)
+        {
+            title = $"{AgentCaption} 分析未完成";
+            detail = analysisFailure;
+            line.Put(Button("重试分析", () => _ = StartAnalysis(), "Quiet"), 1);
+        }
+        else if (review != null)
+        {
+            title = $"{AgentCaption} 已覆盖 {review.Covered:N0} / {review.Total:N0} 项    单项建议 {review.Individual:N0}    同类建议 {review.Covered - review.Individual:N0}";
+            detail = $"查阅明细 {review.Inspected:N0} 项    {limits}";
+        }
+        else
+        {
+            title = catalog.Count == 0 ? "没有可分析的文件" : $"本地清单    {catalog.Files:N0} 个文件    {catalog.Directories:N0} 个目录";
+            detail = limits;
+        }
+        var headline = T(title, 13, Ink, true);
+        headline.ToolTip = title;
+        var note = T(detail, 12, analysisFailure == null ? Sub : Warning);
+        note.ToolTip = detail;
+        var top = Cols(-1, 0);
+        top.Put(headline);
+        if (analyzing != null)
+            analysisElapsed = top.Put(Num(analysisClock.Elapsed.ToString(@"mm\:ss"), 12, Muted, false).Space(8), 1);
+        line.Put(Stack(top, note.Space(top: 3)).Space(right: 8));
+        line.Put(Button("查看全量清单", ShowInventory, "Quiet", "\uE8A5"), 2);
+        AgentBar.Child = line;
+        AgentBar.Visibility = Visibility.Visible;
     }
 }

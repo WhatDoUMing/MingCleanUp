@@ -164,22 +164,25 @@ internal static partial class Program
             var settings = new Workspace { Root = root, Deep = true };
             settings.Save(store);
             var testVault = Path.Combine(root, ".MingCleanUp.Vault", "合成隔离区");
-            var fakeAgent = new DemoProvider();
-            window = new MainWindow(store, (paths, manifests) => new VaultService(store, paths, manifests, testVault), _ => fakeAgent)
+            var fakeAgent = new InventoryDouble();
+            var otherAgent = new InventoryDouble(AgentBinding.Label("doubao"));
+            window = new MainWindow(store, (paths, manifests) => new VaultService(store, paths, manifests, testVault), choice => choice.Agent == "codex" ? fakeAgent : otherAgent)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false,
                 Left = -18000, Top = -18000, Width = 1230, Height = 804
             };
             window.Show();
             await Capture("home");
-            await window.Scan();
+            await FirstScan(fakeAgent);
             await Capture("results");
             var report = Read<ScanReport>("report");
             Check(report.Files == 19 && report.Items.Count(x => x.Category == Category.Duplicate) == 2, "scan and duplicate grouping");
-            await AgentWalkthrough(fakeAgent);
+            await AgentWalkthrough(fakeAgent, otherAgent);
+            var previousReview = Read<InventoryReview>("review");
             await window.Scan();
             Check(Read<Dictionary<string, long>>("changes").Count > 1, "same scope history");
-            Check(Read<Dictionary<string, AgentAdvice>>("advice").Count == 0, "rescan clears stale advice");
+            await Ready();
+            Check(!ReferenceEquals(previousReview, Read<InventoryReview>("review")), "rescan replaces stale advice automatically");
             await Idle();
             Click("工程迭代");
             await Idle();
@@ -216,16 +219,22 @@ internal static partial class Program
                 "published version stays locked");
             Check(Children<TextBlock>(window).Any(x => x.Text == "筛选外 1 项"), "hidden selection is announced");
             var originalChoice = Selected().Single().Value;
-            Later(() => Click("AI 单项分析"));
-            var agentDialog = await Dialog("AI 分析");
-            await Until(() => ByName(agentDialog, "发送并分析").IsEnabled);
-            Click(ByName(agentDialog, "发送并分析"));
-            await Until(() => Find("重新分析") != null);
+            await SwitchTo("doubao");
+            await Ready();
+            await SwitchTo("codex");
+            await Ready();
             Check(ReferenceEquals(Selected().Single().Value, originalChoice) && List().Items.Count == 1,
                 "AI on a filtered-out selection preserves keeper proof and manual approval");
             query = Read<TextBox>("search");
             Read<Border>("Toast").Visibility = Visibility.Collapsed;
             await Capture("filtered");
+            int beforeProtection = fakeAgent.Calls;
+            Click("始终保留");
+            await Idle();
+            Check(Read<ScanCatalog?>("catalog") == null && Read<InventoryReview?>("review") == null &&
+                ReferenceEquals(Selected().Single().Value, originalChoice) && Read<Workspace>("settings").Published.Count == 1 &&
+                fakeAgent.Calls == beforeProtection, "new protection closes shared index and preserves unrelated approvals without resubmission");
+            query = Read<TextBox>("search");
             query.Text = "";
             Focus("源图");
             Check(Find("改为保留这份") == null, "source cannot be the keeper for preview cleanup");
@@ -263,6 +272,8 @@ internal static partial class Program
             await PermanentWorkflow(root, project, store);
             await VerifyBatch(project);
             await ProjectView(root, project, fakeAgent);
+            await ManyFiles(root, fakeAgent);
+            await Preinstalled(root, testVault);
         }
         finally
         {

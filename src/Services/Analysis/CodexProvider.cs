@@ -34,12 +34,12 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
         catch (Exception) { return new(false, "无法检查 Codex，请检查安装或权限。"); }
     }
 
-    public async Task<IReadOnlyList<AgentAdvice>> AnalyzeAsync(IReadOnlyList<AgentFacts> items, CancellationToken token)
+    public async Task<string> AnalyzeAsync(InventorySession session, CancellationToken token)
     {
-        if (items.Count is 0 or > AgentPlan.BatchSize) throw new ArgumentOutOfRangeException(nameof(items));
         if (!ValidModel(model)) throw new AnalysisException("模型名称无效。");
         executable ??= CodexLocator.Locate() ?? throw new AnalysisException(Missing);
-        var result = await Execute(executable, AgentProtocol.Prompt(items), model, TimeSpan.FromMinutes(3), token)
+        await using var bridge = new InventoryBridge(session, token);
+        var result = await Execute(executable, InventorySession.Prompt, model, TimeSpan.FromMinutes(12), token, bridge.Name)
             .ConfigureAwait(false);
         if (result.Code != 0) throw new AnalysisException(Failure(result.Error + "\n" + result.Output));
         return ReadEvents(result.Output);
@@ -58,7 +58,7 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
         return Offline;
     }
 
-    internal static IReadOnlyList<AgentAdvice> ReadEvents(string stream)
+    internal static string ReadEvents(string stream)
     {
         string? message = null;
         bool completed = false;
@@ -81,13 +81,16 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
                         var type = item.GetProperty("type").GetString();
                         if (type == "agent_message" && evt.GetProperty("type").GetString() == "item.completed")
                             message = item.GetProperty("text").GetString();
+                        else if (type == "mcp_tool_call" && item.GetProperty("server").GetString() == "mingcleanup" &&
+                            item.GetProperty("tool").GetString() is "inventory" or "inspect") break;
+                        else if (type == "tool_call" && item.GetProperty("tool").GetString() is "exec" or "wait") break;
                         else if (type is not ("reasoning" or "agent_message" or "error" or "todo_list"))
-                            throw new AnalysisException("Codex 返回了意外的工具事件，未采用该批建议。");
+                            throw new AnalysisException("Codex 返回了意外的工具事件，未采用该次建议。");
                         break;
                 }
             }
             if (!completed || string.IsNullOrWhiteSpace(message)) throw new JsonException();
-            return AgentProtocol.Parse(message);
+            return message;
         }
         catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or JsonException)
         {
@@ -95,7 +98,7 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
         }
     }
 
-    internal static ProcessStartInfo StartInfo(string exe, string folder, string? schema, string model)
+    internal static ProcessStartInfo StartInfo(string exe, string folder, string? schema, string model, string? pipe = null)
     {
         var utf8 = new UTF8Encoding(false);
         var start = new ProcessStartInfo(exe)
@@ -106,6 +109,7 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
         };
         foreach (var key in start.Environment.Keys.ToArray())
             if (key.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) ||
+                key.StartsWith("ARK_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("DEEPSEEK_", StringComparison.OrdinalIgnoreCase) ||
                 key.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) &&
                 !key.Equals("CODEX_HOME", StringComparison.OrdinalIgnoreCase))
                 start.Environment.Remove(key);
@@ -125,12 +129,21 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
             "--color", "never", "--json", "--output-schema", schema
         ];
         foreach (var value in args) start.ArgumentList.Add(value);
+        if (pipe != null)
+        {
+            void Config(string value) { start.ArgumentList.Add("-c"); start.ArgumentList.Add("mcp_servers.mingcleanup." + value); }
+            Config("command=" + JsonSerializer.Serialize(InventoryBridge.DotNetHost()));
+            Config("args=" + JsonSerializer.Serialize(new[] { InventoryBridge.BridgeFile, "--query-pipe", pipe }));
+            Config("required=true");
+            Config("startup_timeout_sec=20");
+            Config("tool_timeout_sec=120");
+        }
         if (model.Length != 0) { start.ArgumentList.Add("--model"); start.ArgumentList.Add(model); }
         start.ArgumentList.Add("-");
         return start;
     }
 
-    static async Task<string> ReadBounded(StreamReader reader, int limit, CancellationToken token)
+    internal static async Task<string> ReadBounded(StreamReader reader, int limit, CancellationToken token)
     {
         var text = new StringBuilder();
         var buffer = new char[4096];
@@ -141,18 +154,18 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
     }
 
     static async Task<(int Code, string Output, string Error)> Execute(string exe, string? prompt, string model,
-        TimeSpan timeout, CancellationToken token)
+        TimeSpan timeout, CancellationToken token, string? pipe = null)
     {
         token.ThrowIfCancellationRequested();
         using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
         source.CancelAfter(timeout);
         var folder = Directory.CreateTempSubdirectory("MingCleanUp-Codex-").FullName;
         string? schema = prompt == null ? null : Path.Combine(folder, "response.schema.json");
-        using var process = new Process { StartInfo = StartInfo(exe, folder, schema, model) };
+        using var process = new Process { StartInfo = StartInfo(exe, folder, schema, model, pipe) };
         try
         {
             if (schema != null)
-                await File.WriteAllTextAsync(schema, AgentProtocol.Schema, source.Token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(schema, InventorySession.Schema, source.Token).ConfigureAwait(false);
             source.Token.ThrowIfCancellationRequested();
             process.Start();
             using var interrupt = source.Token.Register(() =>
@@ -160,7 +173,7 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
                 try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
                 catch (Exception e) when (e is Win32Exception or InvalidOperationException or NotSupportedException) { }
             });
-            var output = ReadBounded(process.StandardOutput, 524288, source.Token);
+            var output = ReadBounded(process.StandardOutput, 8388608, source.Token);
             var error = ReadBounded(process.StandardError, 32768, source.Token);
             try
             {
@@ -177,7 +190,7 @@ public sealed class CodexProvider(string model = "") : IAnalysisProvider
         catch (Exception) when (source.IsCancellationRequested)
         {
             token.ThrowIfCancellationRequested();
-            throw new AnalysisException("Codex 响应超时，请检查网络或减少分析数量。");
+            throw new AnalysisException("Codex 响应超时，请检查网络后重试。");
         }
         catch (Win32Exception) { throw new AnalysisException("无法启动 Codex，请检查安装和权限。"); }
         finally

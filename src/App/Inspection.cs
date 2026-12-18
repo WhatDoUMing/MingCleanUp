@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         CancelPreview();
         if (inspector == null) return;
+        previewOpen = open;
         var pane = Stack().Space(19, 15, 19, 15);
         inspector.Content = pane;
         inspector.ScrollToTop();
@@ -38,9 +39,6 @@ public partial class MainWindow
         links.Children.Add(Button("定位", () => Locate(file.Path), "Quiet", "\uE8B7"));
         if (!file.IsDirectory && !settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
             links.Children.Add(Button("始终保留", () => Protect(file.Path, true), "Quiet", "\uE72E"));
-        if (!open && !settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
-            links.Children.Add(Button(advice.ContainsKey(file.Path) ? "重新分析" : "AI 单项分析",
-                () => _ = Analyze(file), "Quiet"));
         Add(links);
         Add(Divider().Space(0, 2, 0, 13));
         if (!open && advice.TryGetValue(file.Path, out var suggestion))

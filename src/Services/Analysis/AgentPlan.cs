@@ -14,8 +14,7 @@ public sealed record AgentEntry(Finding File, AgentFacts Facts);
 
 public static partial class AgentPlan
 {
-    public const int BatchSize = 8;
-    public const int MaxItems = BatchSize * 10;
+    public const int CliPageSize = 80;
     static readonly HashSet<string> Formats = new((
         ".png .jpg .jpeg .gif .bmp .webp .tif .tiff .heic .avif .dng .cr2 .nef .mp4 .mov .mkv .avi .webm " +
         ".mp3 .flac .wav .m4a .pdf .epub .txt .csv .rtf .doc .docx .xls .xlsx .ppt .pptx .odt .ods .odp " +
@@ -24,7 +23,7 @@ public static partial class AgentPlan
         ".vhd .vhdx .vmdk .psb .kra .aep .prproj .aseprite .spv .foz .toc .dxvk-cache .render .prerender").Split(' '));
 
     // Only fixed labels are allowed through. Reasons, evidence, hashes and project paths stay local.
-    static string Kind(Finding f) => f.Label switch
+    internal static string Kind(Finding f) => f.Label switch
     {
         "可重建的缓存子项" when f.Reason.StartsWith("Python ", StringComparison.Ordinal) => "Python 字节码缓存",
         "可重建的缓存子项" when f.Reason.StartsWith("pytest ", StringComparison.Ordinal) => "pytest 测试状态",
@@ -40,7 +39,7 @@ public static partial class AgentPlan
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionFolder();
 
-    static int? Version(Finding file)
+    internal static int? Version(Finding file)
     {
         if (file.Category != Category.Iteration || !file.IsPreview) return null;
         var match = VersionFolder().Match(Path.GetFileName(Path.GetDirectoryName(file.Path)) ?? "");
@@ -55,7 +54,7 @@ public static partial class AgentPlan
         catch (IOException) { return true; }
     }
 
-    static AdviceTier Limit(Finding file, Finding? keeper, bool blocked)
+    internal static AdviceTier Limit(Finding file, Finding? keeper, bool blocked)
     {
         if (blocked || file.IsDirectory || file.Eligibility == Eligibility.Locked ||
             string.Equals(file.Path, keeper?.Path, StringComparison.OrdinalIgnoreCase)) return AdviceTier.Keep;
@@ -71,7 +70,12 @@ public static partial class AgentPlan
     static string Format(Finding file)
     {
         if (file.IsDirectory) return "目录";
-        var ext = Path.GetExtension(file.Path).ToLowerInvariant();
+        return FormatOf(file.Path);
+    }
+
+    internal static string FormatOf(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
         return Formats.Contains(ext) ? ext : "其他";
     }
 
@@ -84,7 +88,7 @@ public static partial class AgentPlan
     public static AgentEntry[] Create(IReadOnlyList<Finding> scope, IReadOnlyList<Finding> report,
         IReadOnlyDictionary<string, Finding> keepers, bool includeNames, DateTime now)
     {
-        if (scope.Count > MaxItems) throw new ArgumentOutOfRangeException(nameof(scope));
+        if (scope.Count > CliPageSize) throw new ArgumentOutOfRangeException(nameof(scope));
         var ids = scope.Where(f => f.NeedsKeeper && f.Group.Length > 0)
             .Select(f => f.Group).Distinct(StringComparer.Ordinal)
             .Select((key, i) => (key, id: $"G{i + 1}")).ToDictionary(x => x.key, x => x.id, StringComparer.Ordinal);

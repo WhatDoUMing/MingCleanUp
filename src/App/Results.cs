@@ -25,6 +25,7 @@ public partial class MainWindow
     Dictionary<string, Finding[]> groups = new(StringComparer.Ordinal);
     CancellationTokenSource? inspecting;
     string? focusPath;
+    bool previewOpen;
     int sortMode, sizeFilter;
     static readonly long[] Sizes = [0, 1L << 20, 10L << 20, 100L << 20, 1L << 30];
     static string SizeLabel(int index) => index == 0 ? "所有大小" : "至少 " + Bytes(Sizes[index]);
@@ -39,6 +40,7 @@ public partial class MainWindow
         visible.Clear();
         rows = null;
         inspector = null;
+        previewOpen = false;
         tally = null;
         multi = selector = sorter = null;
         results = [];
@@ -360,7 +362,7 @@ public partial class MainWindow
                 throw new IOException("保留件自扫描后已变化，请重新扫描");
             foreach (var f in selected.Values.Where(p => p.File.Group == file.Group).ToArray()) selected.Remove(f.File.Path);
             keepers[file.Group] = file;
-            foreach (var peer in report!.Items.Where(x => x.Group == file.Group)) advice.Remove(peer.Path);
+            UpdateAdvice();
             keeperProofs[file.Group] = proof;
             Notice("已指定保留件，本组之前的选择已清空");
         }

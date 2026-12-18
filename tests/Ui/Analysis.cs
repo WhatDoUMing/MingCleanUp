@@ -11,27 +11,42 @@ namespace MingCleanUp.UiTests;
 
 internal static partial class Program
 {
-    sealed class DemoProvider : IAnalysisProvider
+    static async Task<Window> OpenSetup()
     {
-        internal int Checks, Calls;
-        internal bool LoggedIn = true, Wait;
-        internal List<AgentFacts> Inputs = [];
-        public string Name => "Codex";
-        public Task<AgentStatus> CheckAsync(CancellationToken token)
+        Later(() => Click("切换分析助手"));
+        return await Dialog("设置分析助手");
+    }
+
+    static Task Ready() => Until(() => Read<InventoryReview?>("review")?.Complete == true && Find("查看全量清单") != null);
+    static async Task SwitchTo(string id, bool names = false)
+    {
+        var dialog = await OpenSetup();
+        if (id == "local") Click(ByName(dialog, "仅本地扫描"));
+        else
         {
-            Checks++;
-            return Task.FromResult(new AgentStatus(LoggedIn, LoggedIn ? "已登录    默认模型" : "请登录 Codex"));
+            Children<ComboBox>(dialog).Single().SelectedIndex = Array.IndexOf(AgentBinding.Options, id);
+            Children<CheckBox>(dialog).Single().IsChecked = names;
+            Click(ByName(dialog, "同意并启用"));
         }
-        public async Task<IReadOnlyList<AgentAdvice>> AnalyzeAsync(IReadOnlyList<AgentFacts> items, CancellationToken token)
-        {
-            Calls++;
-            Inputs.AddRange(items);
-            if (Wait) await Task.Delay(Timeout.Infinite, token);
-            return items.Select(f => new AgentAdvice(f.Id, f.Limit,
-                f.Limit == AdviceTier.Keep ? "需要留存的版本" : f.Kind,
-                f.Limit == AdviceTier.Keep ? "这份文件可能包含独有成果，现有信息不足以确认能重建。" : "仅凭修改时间无法判断是否仍有用。",
-                "核对原件、保留版本和工程引用。")).ToArray();
-        }
+        await Until(() => !dialog.IsVisible && Read<AgentBinding>("binding").Agent == id);
+    }
+
+    static async Task FirstScan(InventoryDouble agent)
+    {
+        Later(() => Click("开始扫描"));
+        var setup = await Dialog("设置分析助手");
+        Check(Children<CheckBox>(setup).Single().IsChecked == false &&
+            Children<ComboBox>(setup).Single().SelectedIndex == 0, "first run proposes Codex with no name sharing");
+        CaptureDialog(setup, "ai-confirm");
+        Click(ByName(setup, "取消"));
+        await Idle();
+        Check(agent.Calls == 0 && Read<ScanReport?>("report") == null, "dismissing initial permission sends nothing");
+        Later(() => Click("开始扫描"));
+        setup = await Dialog("设置分析助手");
+        Click(ByName(setup, "同意并启用"));
+        await Ready();
+        Check(agent.Calls == 1 && AgentBinding.Load(Read<LocalStore>("store")).Ready,
+            "one-time confirmation saves agent and starts scan plus automatic review");
     }
 
     static Button ByName(Window dialog, string label) =>
@@ -46,82 +61,160 @@ internal static partial class Program
         Write(bitmap, Path.Combine(output, label + ".png"));
     }
 
-    static async Task AgentWalkthrough(DemoProvider fake)
+    static async Task AgentWalkthrough(InventoryDouble fake, InventoryDouble alternative)
     {
         Dictionary<string, AgentAdvice> Advice() => Read<Dictionary<string, AgentAdvice>>("advice");
         Dictionary<string, Pick> Selected() => Read<Dictionary<string, Pick>>("selected");
-        async Task<Window> Confirm(string label)
-        {
-            Later(() => Click(label));
-            var popup = await Dialog("AI 分析");
-            await Until(() => ByName(popup, "发送并分析").IsEnabled);
-            return popup;
-        }
-        Check(fake.Checks == 0 && fake.Calls == 0, "scanning and startup never contact Codex");
-        var dialog = await Confirm("AI 分析");
-        var include = Children<CheckBox>(dialog).Single();
-        var preview = Children<TextBox>(dialog).Single();
-        Check(include.IsChecked == false && preview.Text.Contains(@"\预览图.png"), "local preview available without sharing names");
-        CaptureDialog(dialog, "ai-confirm");
-        Click(ByName(dialog, "预览发送数据"));
-        Check(!preview.Text.Contains("预览图.png") && !preview.Text.Contains("气象看板") && preview.Text.Contains("F01"),
-            "wire preview omits private names and paths");
-        include.IsChecked = true;
-        Check(preview.Text.Contains("预览图.png") && !preview.Text.Contains("气象看板"), "name sharing is an explicit per-run choice");
-        Children<ComboBox>(dialog).Single().SelectedIndex = 1;
-        Check(((AnalysisDialog)dialog).Plan.Length > AgentPlan.BatchSize, "batch selector updates actual request");
-        Click(ByName(dialog, "取消"));
-        await Idle();
-        Check(fake.Calls == 0 && Advice().Count == 0, "dismissal sends no file data");
-        dialog = await Confirm("AI 分析");
-        Check(!Children<CheckBox>(dialog).Single().IsChecked!.Value, "sharing names resets between requests");
-        Click(ByName(dialog, "发送并分析"));
-        await Until(() => Advice().Count == AgentPlan.BatchSize && Find("查看建议") != null);
-        Check(fake.Inputs.All(f => f.Name == null) && fake.Calls == 1 && Selected().Count == 0,
-            "overview runs a single bounded batch without selecting files");
-        Read<Border>("Toast").Visibility = Visibility.Collapsed;
+        Check(fake.Calls == 1 && !fake.Details.Contains("预览图") && !fake.Details.Contains("气象看板") &&
+            Read<InventoryReview>("review") is { Covered: 19, Individual: 19 } && Selected().Count == 0,
+            "all 19 files in one task, including items outside the results list, no selection or file names");
+        Check(Find("AI 分析") == null && Find("AI 单项分析") == null, "no manual analysis buttons");
         await Capture("ai-home");
-        Later(() => Click("查看建议"));
-        var list = await Dialog("本次 AI 建议");
-        Check(Children<ListBox>(list).Single().Items.Count == AgentPlan.BatchSize, "AI summary lists just reviewed files");
+        Later(() => Click("查看全量清单"));
+        var list = await Dialog("全量清单");
+        var items = Children<ListBox>(list).Single();
+        await Until(() => items.Items.Count == 19);
+        var input = Children<TextBox>(list).Single();
+        input.Text = "monthly.csv";
+        Click(ByName(list, "搜索路径"));
+        await Until(() => items.Items.Count == 1);
+        Check(!Children<Button>(list).Any(b => AutomationProperties.GetName(b) == "查看文件详情") &&
+            Children<TextBlock>(list).Any(t => t.Text.StartsWith("未列入本地清理候选")), "unmatched file stays view-only");
+        input.Text = "预览图.png";
+        Click(ByName(list, "搜索路径"));
+        await Until(() => items.Items.Count == 11);
+        var order = Children<ComboBox>(list).Single(x => AutomationProperties.GetName(x) == "全量清单排序");
+        order.SelectedIndex = 2;
+        await Until(() => ByName(list, "上一页").IsEnabled == false && Children<TextBlock>(list).Any(t => t.Text.Contains("有更高编号")));
+        Check(fake.Calls == 1, "full inventory sorts locally and shows version relationships without a new request");
         CaptureDialog(list, "ai-list");
+        input.Text = "v7";
+        Click(ByName(list, "搜索路径"));
+        await Until(() => Children<Button>(list).Any(b => AutomationProperties.GetName(b) == "查看文件详情"));
         Click(ByName(list, "查看文件详情"));
-        await Until(() => Read<ListBox?>("rows") != null && Find("重新分析") != null);
-        Check(Children<TextBlock>(window).Any(t => t.Text == "Codex 建议"), "summary opens the right file with provenance");
-        Click("工程迭代");
+        await Until(() => Read<ListBox?>("rows") != null);
+        Check(Children<TextBlock>(window).Any(t => t.Text == "Codex 单项建议"), "catalog opens correct file with provenance");
         var query = Read<TextBox>("search");
         query.Text = "v7";
         await Idle();
-        dialog = await Confirm("AI 分析");
-        Check(((AnalysisDialog)dialog).Plan.Single().Facts.Limit == AdviceTier.Keep, "filter drives exact analysis scope");
-        Click(ByName(dialog, "发送并分析"));
-        await Until(() => Find("重新分析") != null && Read<ListBox?>("rows") != null);
         var row = (MainWindow.ResultLine)Read<ListBox>("rows").SelectedItem;
-        Check(!row.CanToggle && row.Suggestion == "AI 建议保留" && Selected().Count == 0 &&
-              Read<TextBox>("search").Text == "v7", "protected file cannot be selected and search survives analysis");
-        Read<Border>("Toast").Visibility = Visibility.Collapsed;
+        Check(!row.CanToggle && row.Suggestion == "AI 建议保留" && Selected().Count == 0 && fake.Calls == 1,
+            "filter does not restart analysis or unlock a release");
         await Capture("ai-detail");
-        query = Read<TextBox>("search");
-        query.Text = "源图";
-        await Idle();
-        fake.Wait = true;
-        int before = fake.Calls;
-        dialog = await Confirm("AI 单项分析");
-        Click(ByName(dialog, "发送并分析"));
-        await Until(() => Find("停止分析") != null && fake.Calls > before);
-        Click("停止分析");
-        await Until(() => Find("AI 单项分析") != null);
-        fake.Wait = false;
-        Check(Advice().Count == AgentPlan.BatchSize + 1 && Selected().Count == 0, "cancel single request leaves previous advice intact");
-        fake.LoggedIn = false;
-        Later(() => Click("AI 单项分析"));
-        var unavailable = await Dialog("AI 分析");
-        await Until(() => Children<TextBlock>(unavailable).Any(t => t.Text == "请登录 Codex"));
-        Check(!ByName(unavailable, "发送并分析").IsEnabled, "cannot submit when Codex is unavailable");
+        alternative.Available = false;
+        var unavailable = await OpenSetup();
+        Children<ComboBox>(unavailable).Single().SelectedIndex = 1;
+        Click(ByName(unavailable, "同意并启用"));
+        await Until(() => Children<TextBlock>(unavailable).Any(t => t.Text == "缺少模拟凭据"));
+        Check(alternative.Calls == 0 && Read<AgentBinding>("binding").Agent == "codex", "unavailable agent leaves previous binding intact");
         unavailable.Close();
-        fake.LoggedIn = true;
+        alternative.Available = true;
         await Idle();
+        var snapshot = Read<ScanCatalog>("catalog");
+        await SwitchTo("doubao", true);
+        await Ready();
+        Check(alternative.Calls == 1 && alternative.Details.Contains("预览图.png") && !alternative.Details.Contains("气象看板") &&
+            ReferenceEquals(snapshot, Read<ScanCatalog>("catalog")) && Read<TextBox>("search").Text == "v7" &&
+            Advice().Values.All(x => x.Provider == alternative.Name), "switch analyzes the same whole snapshot with explicit name permission");
+        await SwitchTo("local");
+        Check(Advice().Count == 0 && Read<InventoryReview?>("review") == null, "local mode clears previous suggestions");
+        await window.Scan();
+        Check(alternative.Calls == 1 && fake.Calls == 1 && Find("查看全量清单") != null,
+            "local-only scan keeps full inventory without requests");
+        fake.Override = async (s, token) =>
+        {
+            s.Call("inventory", default);
+            await Task.Delay(Timeout.Infinite, token);
+            return "";
+        };
+        await SwitchTo("codex");
+        await Until(() => Find("停止分析") != null && fake.Calls == 2);
         Click("空间概览");
+        Check(Find("停止分析") != null, "navigation remains available during background analysis");
+        Click("停止分析");
+        await Until(() => Find("重试分析") != null);
+        Check(Advice().Count == 0 && Selected().Count == 0, "cancel retains the local scan only");
+        fake.Override = null;
+        Click("重试分析");
+        await Ready();
+        Check(fake.Calls == 3 && !fake.Details.Contains("预览图"), "retry works without scanning and no name permission crosses providers");
+        var late = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alternative.Override = (s, _) =>
+        {
+            var response = InventoryDouble.Answer(s.Call("inventory", default), s.Call("inspect", default)).ToJsonString();
+            return late.Task.ContinueWith(_ => response, TaskScheduler.Default);
+        };
+        await SwitchTo("doubao");
+        await Until(() => alternative.Calls == 2 && Read<InventoryProgress?>("latestQuery")?.Queries == 2);
+        await SwitchTo("codex");
+        await Ready();
+        late.SetResult("");
+        alternative.Override = null;
+        await Task.Delay(40);
+        await Idle();
+        Check(Read<InventoryReview>("review").Provider == "Codex" && Find("重试分析") == null,
+            "late completion from previous assistant cannot overwrite current recommendations");
+    }
+
+    static async Task Preinstalled(string root, string vault)
+    {
+        window.Close();
+        var location = Path.Combine(root, "测试状态");
+        var agent = new InventoryDouble("DeepSeek Harness");
+        using (var profile = new LocalStore(location))
+            new AgentBinding("dsh", Authorized: true).Save(profile);
+        var reopened = new LocalStore(location);
+        window = new MainWindow(reopened, (paths, manifests) => new VaultService(reopened, paths, manifests, vault),
+            choice => choice.Agent == "dsh" ? agent : throw new InvalidOperationException())
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false,
+            Left = -18000, Top = -18000
+        };
+        window.Show();
+        await Idle();
+        Check(agent.Calls == 0 && Read<AgentBinding>("binding").Ready, "preinstalled binding loads without reading files at startup");
+        Later(() => Click("开始扫描"));
+        await Ready();
+        Check(agent.Calls == 1 && agent.Checks == 0 && Read<InventoryReview>("review").Provider == agent.Name &&
+            Read<ScanCatalog>("catalog").Page(null, 0, 1, "已发布.png").Count == 0,
+            "first scan uses preauthorized adapter and excludes the published file");
+        new AgentBinding("local").Save(reopened);
+        await window.Scan();
+        Check(agent.Calls == 1 && Read<AgentBinding>("binding").Local, "next scan picks up a CLI revocation without a restart");
+        bool cleaned = false;
+        agent.Override = async (_, token) =>
+        {
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { await Task.Delay(40); cleaned = true; }
+            return "";
+        };
+        new AgentBinding("dsh", Authorized: true).Save(reopened);
+        await window.Scan();
+        await Until(() => agent.Calls == 2);
+        window.Close();
+        await Until(() => !window.IsVisible);
+        Check(cleaned, "closing waits for the active analysis to cancel and release its resources");
+    }
+
+    static async Task ManyFiles(string root, InventoryDouble fake)
+    {
+        for (int i = 0; i < 112; i++)
+            File.WriteAllText(Path.Combine(root, $"清单示例{i}.test"), "demo");
+        int before = fake.Calls;
+        Click("空间概览");
+        await window.Scan();
+        await Ready();
+        var result = Read<InventoryReview>("review");
+        Check(result.Covered > 112 && result.Individual == 0 && result.Inspected == 40 && fake.Calls == before + 1,
+            "large automatic review reports shared coverage and exact detail count");
+        Later(() => Click("查看全量清单"));
+        var list = await Dialog("全量清单");
+        await Until(() => Children<ListBox>(list).Single().Items.Count == 80);
+        Click(ByName(list, "下一页"));
+        await Until(() => ByName(list, "上一页").IsEnabled);
+        Check(Children<ListBox>(list).Single().Items.Count == result.Covered - 80 && fake.Calls == before + 1,
+            "pagination affects local browsing only");
+        list.Close();
         await Idle();
     }
 }

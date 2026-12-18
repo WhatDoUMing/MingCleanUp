@@ -4,6 +4,8 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../InventoryDouble.cs" />
+    <Compile Include="../../src/Cli/AgentCommand.cs" Link="AgentCommand.cs" />
     <ProjectReference Include="../../src/Services/MingCleanUp.Services.csproj" />
   </ItemGroup>
 </Project>

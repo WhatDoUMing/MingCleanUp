@@ -139,9 +139,17 @@ public sealed class LocalStore : IDisposable
         }
     }
 
-    static class Native
+    internal static class Native
     {
         const string Dll = "winsqlite3.dll";
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sqlite3_reset(nint stmt);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int sqlite3_bind_int64(nint stmt, int index, long value);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern long sqlite3_column_int64(nint stmt, int index);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void sqlite3_interrupt(nint db);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPUTF8Str)] string name, out nint db, int flags, nint vfs);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]

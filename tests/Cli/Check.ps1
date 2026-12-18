@@ -9,6 +9,7 @@ $parent = (Resolve-Path -LiteralPath $parent).Path
 $fixture = Join-Path $parent ("mc-cli-" + [guid]::NewGuid().ToString("N") + " " + [char]0x660E)
 $bytecode = Join-Path $fixture '__pycache__'
 $backup = Join-Path $fixture 'private.bak'
+$unknown = Join-Path $fixture 'private.unknown'
 $large = Join-Path $fixture 'sample folder.iso'
 $cache = Join-Path $bytecode 'sample.cpython-312.pyc'
 if (Test-Path -LiteralPath $fixture) { throw 'Fixture exists' }
@@ -47,7 +48,10 @@ try {
     Write-Host 'PASS    pagination, filters, opt-in names and relative paths, review limits'
     foreach ($bad in @(@('delete', '--root', $fixture), @('scan', '--root', $fixture, '--apply'),
         @('scan', '--root', $fixture, '--limit', '2000000'), @('scan', '--root', $fixture, '--category', '5'),
-        @('scan', '--root', '.'), @('scan', '--root', $project), @('scan', '--names'))) {
+        @('scan', '--root', '.'), @('scan', '--root', $project), @('scan', '--names'),
+        @('install', '--agent', 'unknown'), @('agent', 'use', 'codex', '--include-names'),
+        @('agent', 'use', 'local', '--allow-analysis'), @('agent', 'use', 'dsh', '--api-key', 'test'),
+        @('inventory', '--root', $fixture, '--limit', '2'), @('serve', '--root', $fixture, '--relative-paths'))) {
         $failure = Invoke-AnalysisCli $bad 2
         if ($failure.error -ne 'invalid_arguments') { throw 'Invalid command not rejected' }
     }
@@ -55,6 +59,30 @@ try {
         (Get-ChildItem -LiteralPath $fixture -Recurse -File -Force).Count -ne 2 -or
         [IO.File]::ReadAllText($cache) -ne 'synthetic-cache-only') { throw 'Sample changed' }
     Write-Host 'PASS    CLI refuses unsupported operations and protected scopes, fixtures unchanged'
+    [IO.File]::WriteAllText($unknown, 'secret data')
+    $catalog = Invoke-AnalysisCli @('inventory', '--root', $fixture)
+    if (!$catalog.readOnly -or $catalog.schemaVersion -ne 2 -or $catalog.inventory.total -ne 3 -or $catalog.items.Count -ne 3 -or
+        !($catalog.inventory.groups | Where-Object category -eq 'Other') -or
+        ($catalog | ConvertTo-Json -Depth 10) -match 'private|mc-cli-|secret data|sample|[A-Z]:\\') { throw 'Full catalog missing or not sanitized' }
+    $stats = Invoke-AnalysisCli @('inventory', '--root', $fixture, '--summary-only')
+    if ($stats.items -or $stats.inventory.files -ne 3) { throw 'Inventory summary mismatch' }
+    $namedInventory = Invoke-AnalysisCli @('inventory', '--root', $fixture, '--names')
+    if (!($namedInventory.items | Where-Object name -eq 'private.unknown')) { throw 'Missing explicit name field' }
+    Write-Host 'PASS    full CLI inventory includes uncategorized files with exact counts and optional basenames'
+    $messages = @(
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+        '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inventory","arguments":{}}}'
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inspect","arguments":{"count":3}}}'
+        '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"delete","arguments":{}}}'
+    )
+    $reply = @($messages | dotnet $cli serve --root $fixture | ForEach-Object { $_ | ConvertFrom-Json })
+    if ($LASTEXITCODE -ne 0 -or $reply.Count -ne 5 -or $reply[1].result.tools.Count -ne 2 -or
+        ($reply[2].result.content[0].text | ConvertFrom-Json).total -ne 3 -or
+        ($reply[3].result.content[0].text | ConvertFrom-Json).files.Count -ne 3 -or
+        !$reply[4].result.isError -or [IO.File]::ReadAllText($unknown) -ne 'secret data') { throw 'Invalid MCP service or permission boundary' }
+    Write-Host 'PASS    external agent queries one read-only snapshot via MCP, no write tool available'
     $stream = [IO.File]::Create($large)
     try { $stream.SetLength(2 * 1048576) } finally { $stream.Dispose() }
     $merged = Invoke-AnalysisCli @('scan', '--root', $fixture, '--category', 'projects', '--large-mib', '1')
@@ -68,7 +96,7 @@ try {
     }
 } finally {
     if ((Split-Path -Parent $fixture) -eq $parent -and (Split-Path -Leaf $fixture) -match '^mc-cli-[a-f0-9]{32} \u660E$') {
-        foreach ($item in @($cache, $backup, $large)) {
+        foreach ($item in @($cache, $backup, $large, $unknown)) {
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
         foreach ($dir in @($bytecode, $fixture)) {

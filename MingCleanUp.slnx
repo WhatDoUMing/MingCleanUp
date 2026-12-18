@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Core/MingCleanUp.Core.csproj" />
+    <Project Path="src/Bridge/MingCleanUp.Bridge.csproj" />
     <Project Path="src/Services/MingCleanUp.Services.csproj" />
     <Project Path="src/App/MingCleanUp.csproj" />
     <Project Path="src/Cli/MingCleanUp.Cli.csproj" />

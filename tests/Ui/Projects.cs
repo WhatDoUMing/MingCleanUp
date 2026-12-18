@@ -8,7 +8,7 @@ namespace MingCleanUp.UiTests;
 
 internal static partial class Program
 {
-    static async Task ProjectView(string root, string project, DemoProvider agent)
+    static async Task ProjectView(string root, string project, InventoryDouble agent)
     {
         var old = Path.Combine(root, "早期工程");
         Directory.CreateDirectory(old);
@@ -22,8 +22,9 @@ internal static partial class Program
         settings.LargeMiB = 1;
         settings.Deep = false;
         Click("空间概览");
+        int before = agent.Calls;
         await window.Scan();
-        await Idle();
+        await Ready();
         var report = Read<ScanReport>("report");
         var combined = report.Items.Where(f => f.Category is Category.Large or Category.Iteration).ToArray();
         var folders = combined.Where(f => f.IsDirectory).ToArray();
@@ -63,20 +64,16 @@ internal static partial class Program
         Click("大文件");
         Check(Rows().Length == 2 && Rows().Any(r => r.File.Path == external) && Rows().All(x => !x.CanToggle),
             "large files outside known projects remain discoverable and locked");
-        var before = agent.Inputs.Count;
-        Later(() => Click("AI 分析"));
-        var confirm = await Dialog("AI 分析");
-        await Until(() => ByName(confirm, "发送并分析").IsEnabled);
-        Check(((AnalysisDialog)confirm).Plan.Length == 2, "AI scope follows the large files tab");
-        Click(ByName(confirm, "发送并分析"));
-        await Until(() => Read<ListBox?>("rows") != null && Find("重新分析") != null);
-        Check(Rows().Length == 2 && agent.Inputs.Skip(before).All(f => f.Limit == AdviceTier.Keep && f.Category == "Large"),
-            "analysis stays inside merged tab and cannot unlock large files");
+        Check(Rows().Length == 2 && agent.Calls == before + 1 && Rows().All(r => r.Suggestion == "AI 建议保留"),
+            "all tabs share automatic suggestions and large files remain locked");
         Click("空间概览");
-        Later(() => Click("查看建议"));
-        var list = await Dialog("本次 AI 建议");
+        Later(() => Click("查看全量清单"));
+        var list = await Dialog("全量清单");
+        Children<TextBox>(list).Single().Text = "光盘镜像.iso";
+        Click(ByName(list, "搜索路径"));
+        await Until(() => Children<ListBox>(list).Single().Items.Count == 1);
         Click(ByName(list, "查看文件详情"));
-        await Until(() => Find("重新分析") != null);
+        await Until(() => Read<ListBox?>("rows") != null);
         Check(Read<ViewId>("page") == ViewId.Projects && ((MainWindow.ResultLine)Read<ListBox>("rows").SelectedItem).File.Category == Category.Large,
             "AI summary navigates large files to the new combined view");
         Click("工程迭代");

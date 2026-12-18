@@ -41,11 +41,12 @@ public partial class MainWindow : Window
     static readonly ViewId[] Categories = [ViewId.Projects, ViewId.Personal, ViewId.Duplicates, ViewId.Cache];
 
     internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null,
-        Func<string, IAnalysisProvider>? analysisFactory = null)
+        Func<AgentBinding, IAnalysisProvider>? analysisFactory = null)
     {
         this.store = store;
-        createAnalysis = analysisFactory ?? (model => new CodexProvider(model));
+        createAnalysis = analysisFactory ?? (choice => choice.Create());
         settings = Workspace.Load(store);
+        binding = AgentBinding.Load(store, settings.CodexModel);
         createService = serviceFactory ?? ((blocked, approved) => new VaultService(store, blocked, approved));
         InitializeComponent();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -83,7 +84,7 @@ public partial class MainWindow : Window
             try { if (Vault().Records().Any(x => x.Pending)) _ = Reconcile(false); }
             catch (Exception error) { Error(error); }
         };
-        Closed += (_, _) => { CancelPreview(); toastTimer.Stop(); store.Dispose(); };
+        Closed += (_, _) => { ClearAnalysis(true); CancelPreview(); toastTimer.Stop(); store.Dispose(); };
         PopulateMenu();
         Navigate(ViewId.Home);
     }
@@ -100,6 +101,11 @@ public partial class MainWindow : Window
             e.Cancel = true;
             if (modifying) Notice("正在写入本批记录，结束后可关闭");
             else { op.Cancel(); Notice("正在停止任务，完成后可关闭"); }
+        }
+        else if (pendingReviews.Count > 0)
+        {
+            e.Cancel = true;
+            if (!closingAnalysis) _ = StopBeforeExit();
         }
     }
 
@@ -227,13 +233,11 @@ public partial class MainWindow : Window
                 scopeButton.Height = 39;
                 scopeButton.MaxWidth = 210;
                 scopeButton.ToolTip = "更改扫描范围\n" + scope;
-                if (report?.Items.Count > 0 && (page == ViewId.Home || ItemsFor(page).Any()))
-                {
-                    var analyze = Button("AI 分析", () => _ = Analyze(), "Action", "\uE945");
-                    analyze.Height = 39;
-                    analyze.ToolTip = page == ViewId.Home ? "使用 Codex 分析本次扫描结果" : "仅分析当前筛选出的项目";
-                    Tools.Children.Add(analyze.Space(right: 10));
-                }
+                var agent = Button(AgentCaption + "  ▾", () => SwitchAssistant(), "Action", "\uE945");
+                agent.Height = 39;
+                agent.ToolTip = "切换分析助手";
+                AutomationProperties.SetName(agent, "切换分析助手");
+                Tools.Children.Add(agent.Space(right: 10));
                 Tools.Children.Add(scopeButton.Space(right: 10));
                 Tools.Children.Add(scanButton);
             }
@@ -243,6 +247,7 @@ public partial class MainWindow : Window
             else if (page == ViewId.Vault) VaultPage();
             else ShowResults();
             Synopsis.ToolTip = Synopsis.Text;
+            RefreshAgentBar();
             RefreshTray();
         }
         finally { navigating = false; }
@@ -293,7 +298,7 @@ public partial class MainWindow : Window
     void InvalidateReport()
     {
         report = null;
-        advice.Clear();
+        ClearAnalysis(true);
         changes.Clear();
         selected.Clear();
         keepers.Clear();
@@ -304,7 +309,22 @@ public partial class MainWindow : Window
     internal async Task Scan()
     {
         if (op != null || !ClearApproval()) return;
+        try
+        {
+            var saved = AgentBinding.Load(store, settings.CodexModel);
+            if (saved != binding)
+            {
+                ClearAnalysis(false);
+                binding = saved;
+                Navigate(page, false);
+            }
+        }
+        catch (Exception ex) { Error(ex); return; }
+        if (!binding.Local && !binding.Ready && !SwitchAssistant(true)) return;
         var previous = page;
+        ScanCatalog? created = null;
+        bool changed = false;
+        analyzing?.Cancel();
         var clock = Stopwatch.StartNew();
         var source = Begin("正在扫描", "只读扫描，可随时取消");
         scanButton = Button("取消扫描", () => source.Cancel(), "Action", "\uE711");
@@ -335,7 +355,8 @@ public partial class MainWindow : Window
             var options = new ScanOptions(settings.Root, settings.IdleDays, settings.Deep,
                 settings.LargeMiB * 1048576L, excluded);
             var engine = new ScanEngine(settings.Approved);
-            var next = await Task.Run(() => engine.Scan(options, progress, source.Token));
+            created = new ScanCatalog(settings.IdleDays, settings.Published);
+            var next = await Task.Run(() => engine.Scan(options, progress, source.Token, created));
             source.Token.ThrowIfCancellationRequested();
             var delta = store.Record(next, string.Join("|", excluded.Order(StringComparer.OrdinalIgnoreCase)));
             InvalidateReport();
@@ -345,6 +366,9 @@ public partial class MainWindow : Window
             sizeFilter = 0;
             scannedDeep = options.Deep;
             report = next;
+            catalog = created;
+            created = null;
+            changed = true;
             changes = delta;
             finished = DateTime.Now;
             elapsed = clock.Elapsed.TotalSeconds;
@@ -353,7 +377,8 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) { Notice("扫描已停止，保留上一次完整结果"); }
         catch (Exception ex) { Error(ex); }
-        finally { Finish(previous); }
+        finally { created?.Dispose(); Finish(previous); }
+        if (changed) _ = StartAnalysis();
     }
 
     CancellationTokenSource Begin(string title, string subtitle, bool writing = false)
@@ -366,7 +391,7 @@ public partial class MainWindow : Window
         ClearInspection();
         Tools.Children.Clear();
         Body.Children.Clear();
-        Tray.Visibility = Visibility.Collapsed;
+        Tray.Visibility = AgentBar.Visibility = Visibility.Collapsed;
         Heading.Text = title;
         Synopsis.Text = subtitle;
         return op;

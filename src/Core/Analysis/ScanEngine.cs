@@ -20,18 +20,19 @@ public sealed class ScanEngine
         approvedPreviews = ContentReview.ValidateManifests(approvedManifests);
     }
 
-    public ScanReport Scan(ScanOptions options, IProgress<ScanProgress>? progress, CancellationToken token)
+    public ScanReport Scan(ScanOptions options, IProgress<ScanProgress>? progress, CancellationToken token,
+        IScanInventory? inventory = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfNegative(options.IdleDays);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.IdleDays, 36500);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.LargeBytes);
         token.ThrowIfCancellationRequested();
-        return new ScanRun(options, progress, token, approvedPreviews).Execute();
+        return new ScanRun(options, progress, token, approvedPreviews, inventory).Execute();
     }
 
     private sealed class ScanRun(ScanOptions options, IProgress<ScanProgress>? progress, CancellationToken token,
-        IReadOnlyDictionary<string, ApprovedPreview> approvedPreviews)
+        IReadOnlyDictionary<string, ApprovedPreview> approvedPreviews, IScanInventory? inventory)
     {
         private const int FindingsPerCategory = 3000;
         private const int FolderLimit = 20000;
@@ -85,13 +86,18 @@ public sealed class ScanEngine
             if (report.GapsOmitted != 0)
                 report.Warnings.Add($"另有 {report.GapsOmitted:N0} 处未覆盖位置未逐一列出。");
             if (report.FindingsOmitted != 0)
-                report.Warnings.Add($"当前各分类优先展示可核对项目，再按体积排列，另有 {report.FindingsOmitted:N0} 项可缩小目录查看。");
+                report.Warnings.Add($"当前各分类优先展示可核对项目，再按体积排列，另有 {report.FindingsOmitted:N0} 项未列入分类页。");
             if (report.FolderTotalsOmitted != 0)
                 report.Warnings.Add($"目录汇总仍含已扫描的子目录，另有 {report.FolderTotalsOmitted:N0} 项目录明细未展开。");
             if (report.DuplicateInputsOmitted != 0)
                 report.Warnings.Add($"深查优先核验体积较大的文件，另有 {report.DuplicateInputsOmitted:N0} 个路径未核验重复。");
             if (options.Deep && report.Items.Count(item => item.Category == Category.Duplicate) >= FindingsPerCategory)
                 report.Warnings.Add("重复结果达到本次显示上限，可缩小目录再次深查。");
+            if (inventory != null)
+            {
+                Publish(report.Root, "汇总全量文件索引", true);
+                inventory.Complete(report, token);
+            }
             Publish(report.Root, "完成", true);
             return report;
         }
@@ -260,6 +266,12 @@ public sealed class ScanEngine
                 frame.LatestWrite = stamp.ModifiedUtc;
 
             var result = Classify(path, entry.Name, stamp, entry.Attributes, frame.Scope, idleBefore, options.LargeBytes);
+            if (inventory != null)
+            {
+                if (frame.Scope.HardRestricted) inventory.Exclude();
+                else inventory.Observe(path, stamp.Size, stamp.ModifiedUtc, frame.Scope.Project, result, !added,
+                    frame.Scope.ProtectedContent || frame.Scope.Restricted || !IsOrdinary(entry.Attributes, stamp));
+            }
             if (result is not null)
                 AddFinding(result);
             if (options.Deep && CanCheckDuplicate(entry.Name, stamp, entry.Attributes, frame.Scope, result))
@@ -288,7 +300,7 @@ public sealed class ScanEngine
             if (!frame.Scope.Restricted && frame.Scope.Project == frame.Path && frame.Files > 0
                 && (frame.LatestWrite <= idleBefore || frame.Bytes >= options.LargeBytes))
             {
-                AddFinding(new Finding
+                var directory = new Finding
                 {
                     Path = frame.Path,
                     Category = Category.Large,
@@ -299,7 +311,9 @@ public sealed class ScanEngine
                     Size = frame.Bytes,
                     ModifiedUtc = frame.LatestWrite,
                     IsDirectory = true
-                });
+                };
+                inventory?.Observe(directory.Path, directory.Size, directory.ModifiedUtc, directory.Project, directory, false, true);
+                AddFinding(directory);
             }
         }
 

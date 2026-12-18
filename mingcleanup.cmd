@@ -19,6 +19,14 @@ if errorlevel 1 (
   echo {"error":"build_failed"}
   exit /b 1
 )
+if /I "%~1"=="install" (
+  "%MC_DOTNET%" msbuild "src\App\MingCleanUp.csproj" -restore -t:Build -p:Configuration=Release -nologo -v:q -tl:off "-clp:ErrorsOnly;NoSummary" 1>&2
+  if errorlevel 1 (
+    popd
+    echo {"error":"build_failed"}
+    exit /b 1
+  )
+)
 "%MC_DOTNET%" "%~dp0src\Cli\bin\Release\net10.0-windows\MingCleanUp.Cli.dll" %*
 set "MC_EXIT=%errorlevel%"
 popd

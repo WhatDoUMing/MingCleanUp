@@ -6,13 +6,13 @@ internal static class AnalysisRules
 {
     private static readonly HashSet<string> SystemAreas = Names("$Recycle.Bin", "System Volume Information",
         "Windows", "Windows.old", "WindowsApps", "WpSystem", "ProgramData", "Recovery", "Boot", "Config.Msi",
-        "PerfLogs", "MSOCache", ".git", ".hg", ".svn", ".mingcleanup", ".MingCleanUp.Vault", "MingCleanUp.Data",
+        "PerfLogs", "MSOCache", "System32", ".git", ".hg", ".svn", ".mingcleanup", ".MingCleanUp.Vault", "MingCleanUp.Data",
         "MingCleanUp-Quarantine", "PurrgeCache", ".tools", ".work");
     private static readonly HashSet<string> SoftwareAreas = Names("Program Files", "Program Files (x86)",
         "Software", "Applications", "Apps", "Installed Programs", "SteamLibrary", "steamapps", "Epic Games", "AppData", "User Data",
         "软件", "程序", "应用程序", "软件安装", "游戏", "应用安装");
     private static readonly HashSet<string> AgentState = Names(".codex", ".claude", ".agents", ".cursor",
-        ".opencode", ".gitlab", ".github", ".idea", "secrets", "credentials");
+        ".opencode", ".gitlab", ".github", ".idea", "secrets", "credentials", ".ssh", ".gnupg");
     private static readonly HashSet<string> SourceAreas = Names("src", "source", "sources", "assets", "raw",
         "original", "originals", "reference", "references", "footage", "textures", "resources", "node_modules",
         "vendor", ".venv", "venv", "源码", "原稿", "原图", "素材", "源文件", "参考");
@@ -199,7 +199,7 @@ internal static class AnalysisRules
             || (scope.Personal && (PersonalFormats.Contains(extension) || PreviewFormats.Contains(extension)));
     }
 
-    private static bool IsOrdinary(FileAttributes attributes, FileStamp stamp) => stamp.Links == 1 && !stamp.HasStreams
+    internal static bool IsOrdinary(FileAttributes attributes, FileStamp stamp) => stamp.Links == 1 && !stamp.HasStreams
         && (attributes & (FileAttributes.System | FileAttributes.Device | FileAttributes.Encrypted
             | FileAttributes.ReadOnly | FileAttributes.Hidden)) == 0;
 

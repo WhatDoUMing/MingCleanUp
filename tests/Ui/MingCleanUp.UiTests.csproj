@@ -5,6 +5,7 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../InventoryDouble.cs" />
     <ProjectReference Include="../../src/App/MingCleanUp.csproj" />
   </ItemGroup>
 </Project>

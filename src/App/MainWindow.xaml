@@ -147,7 +147,11 @@
           </StackPanel>
           <StackPanel Grid.Column="1" x:Name="Tools" Orientation="Horizontal" VerticalAlignment="Center"/>
         </Grid>
-        <Grid Grid.Row="2" x:Name="Body" Margin="30,0,30,24"/>
+        <DockPanel Grid.Row="2" Margin="30,0,30,24">
+          <Border x:Name="AgentBar" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,12" Background="White"
+                  BorderBrush="#E7EAF0" BorderThickness="1" CornerRadius="11" Padding="15,8,10,8"/>
+          <Grid x:Name="Body"/>
+        </DockPanel>
         <Border Grid.Row="3" x:Name="Tray" Background="White" Padding="28,13" BorderBrush="#E9EBEF" BorderThickness="0,1,0,0" Visibility="Collapsed"/>
       </Grid>
       <Border x:Name="Toast" Background="#232D3D" Grid.ColumnSpan="2" CornerRadius="9" Padding="18,11" IsHitTestVisible="False"
