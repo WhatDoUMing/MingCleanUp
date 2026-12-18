@@ -6,7 +6,7 @@ using System.Text;
 
 namespace MingCleanUp.Core;
 
-public static class DiskGuard
+public static partial class DiskGuard
 {
     const uint AttributesOnly = 0x80, Read = 0x80000000, DeleteAccess = 0x10000;
     const uint NoFollow = 0x00200000, DirectoryFlag = 0x02000000;
@@ -183,7 +183,7 @@ public static class DiskGuard
         {
             var meta = Verify(h, false);
             CheckLocation(h, full);
-            if (mutate && (meta.Attributes & (1 | 2 | 4)) != 0)
+            if (mutate && (meta.Attributes & (1 | 2 | 4 | 0x40 | 0x4000)) != 0)
                 throw new IOException("只读、隐藏或系统文件受保护");
             return new FileStream(h, FileAccess.Read, 65536, false);
         }

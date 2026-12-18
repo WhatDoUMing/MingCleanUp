@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Enumeration;
+using Microsoft.Win32.SafeHandles;
 using static MingCleanUp.Core.AnalysisRules;
 
 namespace MingCleanUp.Core;
@@ -37,7 +38,9 @@ public sealed class ScanEngine
         private readonly ScanReport report = new() { Root = DiskGuard.Normalize(options.Root) };
         private readonly DateTime idleBefore = DateTime.UtcNow.AddDays(-options.IdleDays);
         private readonly HashSet<string> exclusions = new((options.Exclusions ?? []).Select(DiskGuard.Normalize), StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> hardLinks = new(StringComparer.Ordinal);
+        private readonly HashSet<ulong> fileIds = [];
+        private readonly HashSet<Guid> extendedIds = [];
+        private ulong volume;
         private readonly List<ScanGap> gaps = [];
         private readonly Dictionary<Category, LargestItems<Finding>> findings = [];
         private readonly LargestItems<FolderTotal> folderTotals = new(FolderLimit);
@@ -47,6 +50,8 @@ public sealed class ScanEngine
 
         internal ScanReport Execute()
         {
+            if (new DriveInfo(report.Root[..3]).DriveType != DriveType.Fixed)
+                throw new IOException("请选择本机固定磁盘");
             MeasureVolume();
             Publish(report.Root, "盘点目录", true);
             if (exclusions.Any(path => IsBelow(report.Root, path)))
@@ -72,11 +77,10 @@ public sealed class ScanEngine
             report.FindingsOmitted = findings.Values.Sum(bucket => bucket.Omitted);
             report.DuplicateInputsOmitted = duplicateInputs.Omitted;
             report.Gaps = gaps;
-            report.Warnings.AddRange(gaps.Select(gap => $"{gap.Path}    {gap.Reason}"));
             if (report.GapsOmitted != 0)
                 report.Warnings.Add($"另有 {report.GapsOmitted:N0} 处未覆盖位置未逐一列出。");
             if (report.FindingsOmitted != 0)
-                report.Warnings.Add($"当前各分类优先展示体积较大的项目，另有 {report.FindingsOmitted:N0} 项可缩小目录查看。");
+                report.Warnings.Add($"当前各分类优先展示可核对项目，再按体积排列，另有 {report.FindingsOmitted:N0} 项可缩小目录查看。");
             if (report.FolderTotalsOmitted != 0)
                 report.Warnings.Add($"目录汇总仍含已扫描的子目录，另有 {report.FolderTotalsOmitted:N0} 项目录明细未展开。");
             if (report.DuplicateInputsOmitted != 0)
@@ -172,37 +176,45 @@ public sealed class ScanEngine
         private DirectoryFrame? OpenDirectory(string path, int depth, FolderContext inherited)
         {
             IDisposable? pins = null;
+            SafeFileHandle? handle = null;
             try
             {
-                pins = depth == 0 ? DiskGuard.PinDirectory(path) : DiskGuard.PinChildDirectory(path);
+                if (depth == 0) pins = DiskGuard.PinDirectory(path);
+                handle = DiskGuard.OpenList(path);
+                if (depth == 0) volume = DiskGuard.VolumeId(handle);
+                IEnumerable<DirectoryEntry> Entries() => DiskGuard.ReadDirectory(handle, () => Enumerate(path));
+                List<DirectoryEntry>? cache = null;
                 var name = Path.GetFileName(path);
                 var scope = Enter(path, name, default, inherited);
-                if ((!scope.Restricted || !scope.HardRestricted && name.Equals("Steam", StringComparison.OrdinalIgnoreCase))
+                if (name.Length != 0 && (!scope.Restricted || !scope.HardRestricted && name.Equals("Steam", StringComparison.OrdinalIgnoreCase))
                     && !scope.ProtectedContent)
                 {
                     var signals = new FolderSignals();
-                    foreach (var entry in Enumerate(path))
+                    cache = [];
+                    foreach (var entry in Entries())
                     {
                         token.ThrowIfCancellationRequested();
                         signals.Observe(entry.Name, entry.IsDirectory);
-                        if (signals.HasProjectMarker && signals.VersionChildren >= 2)
-                            break;
+                        if (cache?.Count == 1024) cache = null;
+                        cache?.Add(entry);
                     }
                     scope = Enter(path, name, signals, inherited);
                 }
-                var frame = new DirectoryFrame(path, depth, scope, pins, Enumerate(path).GetEnumerator());
+                var frame = new DirectoryFrame(path, depth, scope, pins, handle, (cache ?? Entries()).GetEnumerator());
                 report.FoldersScanned++;
                 Publish(path, "盘点目录");
                 return frame;
             }
             catch (Exception e) when (IsReadError(e))
             {
+                handle?.Dispose();
                 pins?.Dispose();
                 Gap(path, "目录无法安全打开或枚举");
                 return null;
             }
             catch
             {
+                handle?.Dispose();
                 pins?.Dispose();
                 throw;
             }
@@ -213,7 +225,7 @@ public sealed class ScanEngine
             FileStamp stamp;
             try
             {
-                stamp = DiskGuard.Identify(path);
+                stamp = entry.Metadata(path, volume);
             }
             catch (Exception e) when (IsReadError(e))
             {
@@ -221,7 +233,12 @@ public sealed class ScanEngine
                 return;
             }
 
-            if (stamp.Links > 1 && !hardLinks.Add(stamp.FileId))
+            Span<byte> id = stackalloc byte[16];
+            if (entry.Id != Guid.Empty) entry.Id.TryWriteBytes(id);
+            else Convert.FromHexString(stamp.FileId.AsSpan(16), id, out _, out _);
+            var added = BitConverter.ToUInt64(id[8..]) == 0
+                ? fileIds.Add(BitConverter.ToUInt64(id)) : extendedIds.Add(new Guid(id));
+            if (!added)
                 report.HardLinkAliases++;
             else
             {
@@ -281,7 +298,7 @@ public sealed class ScanEngine
         {
             if (!findings.TryGetValue(item.Category, out var bucket))
                 findings[item.Category] = bucket = new LargestItems<Finding>(FindingsPerCategory);
-            bucket.Add(item, item.Size);
+            bucket.Add(item, item.Eligibility == Eligibility.Locked ? item.Size : item.Size | 1L << 62);
         }
 
         private void CheckEligibility(List<Finding> items)
@@ -302,7 +319,7 @@ public sealed class ScanEngine
                     {
                         if (item.NeedsKeeper)
                             uncertainGroups.Add(item.Group);
-                        items[index] = item with { Eligibility = Eligibility.Locked, Reason = item.Reason + " 文件已变化或含附加数据流。" };
+                        items[index] = item with { Eligibility = Eligibility.Locked, Reason = item.Reason + " 文件已变化、有多个硬链接或含附加数据流。" };
                     }
                 }
                 catch (Exception e) when (IsReadError(e))
@@ -326,7 +343,7 @@ public sealed class ScanEngine
             }
         }
 
-        private bool AllowedToVerify(string project) => report.GapsOmitted == 0
+        private bool AllowedToVerify(string project) => IsBelow(project, report.Root) && report.GapsOmitted == 0
             && !gaps.Any(gap => IsBelow(gap.Path, project) || IsBelow(project, gap.Path));
 
         private static bool IsBelow(string path, string parent) => path.Equals(parent, StringComparison.OrdinalIgnoreCase)
@@ -384,13 +401,11 @@ public sealed class ScanEngine
     };
 
     private static FileSystemEnumerable<DirectoryEntry> Enumerate(string path) => new(path,
-        static (ref FileSystemEntry entry) => new DirectoryEntry(entry.FileName.ToString(), entry.Attributes, entry.IsDirectory),
+        static (ref FileSystemEntry entry) => new DirectoryEntry(entry.FileName.ToString(), entry.Attributes),
         EnumerateOptions);
 
-    private readonly record struct DirectoryEntry(string Name, FileAttributes Attributes, bool IsDirectory);
-
-    private sealed class DirectoryFrame(string path, int depth, FolderContext scope, IDisposable pins,
-        IEnumerator<DirectoryEntry> entries) : IDisposable
+    private sealed class DirectoryFrame(string path, int depth, FolderContext scope, IDisposable? pins,
+        SafeFileHandle handle, IEnumerator<DirectoryEntry> entries) : IDisposable
     {
         internal string Path { get; } = path;
         internal int Depth { get; } = depth;
@@ -403,7 +418,8 @@ public sealed class ScanEngine
         public void Dispose()
         {
             Entries.Dispose();
-            pins.Dispose();
+            handle.Dispose();
+            pins?.Dispose();
         }
     }
 }

@@ -78,7 +78,7 @@ internal static class AnalysisRules
         var series = newProject ? "" : parent.Series;
         if (series.Length == 0 && !protectedContent && !restricted)
         {
-            if (output || signals.VersionChildren >= 2)
+            if (output)
                 series = path;
             else if (version && project.Length != 0)
                 series = Path.GetDirectoryName(path) ?? path;
@@ -99,7 +99,7 @@ internal static class AnalysisRules
         var safe = !scope.Restricted && ordinary;
         if (!scope.HardRestricted && SoftwareRules.Classify(path, name, extension, scope.Software) is { } software)
         {
-            var eligible = ordinary && software.CanSelect && !scope.ProtectedContent && !ProtectedName.IsMatch(stem);
+            var eligible = ordinary && software.CanSelect && !protectedFile;
             return Create(path, stamp, software.Category, eligible ? Eligibility.Selectable : Eligibility.Locked,
                 software.Label, software.Reason) with { Group = "cache:" + (Path.GetDirectoryName(path) ?? path) };
         }
@@ -112,7 +112,7 @@ internal static class AnalysisRules
         if (series.Length == 0 && !scope.Restricted && project.Length != 0 && visual && versionName)
             series = Path.GetDirectoryName(path) ?? project;
 
-        if (!scope.Restricted && series.Length != 0 && (visual || protectedFile || scope.Version))
+        if (!scope.Restricted && series.Length != 0 && (visual || scope.Version && (!scope.ProtectedContent || SourceFormats.Contains(extension))))
         {
             var preview = !protectedFile && visual && (scope.Output || previewName || scope.Version);
             return Create(path, stamp, Category.Iteration, preview && safe ? Eligibility.Manual : Eligibility.Locked,

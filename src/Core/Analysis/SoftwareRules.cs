@@ -74,7 +74,9 @@ internal static class SoftwareRules
                 "组件或注册缓存可由 Visual Studio 重建，重新启动时可能变慢。");
         }
         if (software == SoftwareKind.Chromium && Same(leaf, "Cache_Data") && HasSegment(directory, "User Data")
-            && (name.StartsWith("data_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("f_", StringComparison.OrdinalIgnoreCase)
+            && Same(Path.GetFileName(Path.GetDirectoryName(directory) ?? ""), "Cache")
+            && (name.Length == 6 && name.StartsWith("data_", StringComparison.OrdinalIgnoreCase) && name[5] is >= '0' and <= '3'
+                || name.Length == 8 && name.StartsWith("f_", StringComparison.OrdinalIgnoreCase) && name[2..].All(char.IsAsciiHexDigit)
                 || Same(name, "index")))
         {
             return new KnownItem(Category.Cache, true, "浏览器磁盘缓存",

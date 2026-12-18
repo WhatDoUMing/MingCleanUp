@@ -73,6 +73,8 @@ static void CheckIterations(Fixtures fixtures)
     Require(Find(untrusted, paths[6]).Eligibility == Eligibility.Locked && Find(untrusted, source).Eligibility == Eligibility.Locked,
         "published and unique source remain locked");
 
+    var subtree = new ScanEngine([fake]).Scan(options with { Root = Path.Combine(project, "output") }, null, default);
+    Require(Find(subtree, paths[0]).Eligibility == Eligibility.Manual, "partial project scan cannot authorize external inputs");
     var edited = paths[1];
     var beforeEdit = File.GetLastWriteTimeUtc(edited);
     File.WriteAllBytes(edited, [99, 3, 5]);
@@ -165,8 +167,14 @@ static void CheckSoftware(Fixtures fixtures)
     var presets = fixtures.Write("SoftwareCases/JianyingPro/User Data/Presets/current.json", [2, 6]);
     var wps = fixtures.Write("SoftwareCases/WPS-Data/Backup-20261215/recovered.docx", [3, 8]);
     var vs = fixtures.Write("SoftwareCases/VisualStudio/17.0/ComponentModelCache/component.cache", [3, 9]);
+    const string chrome = "SoftwareCases/Google/Chrome/User Data/Default/Cache/Cache_Data/";
+    var art = fixtures.Write(chrome + "f_art.psd", [5, 4]);
+    var text = fixtures.Write(chrome + "data_personal.txt", [1, 4]);
+    var block = fixtures.Write(chrome + "f_000ace", [9, 4]);
     var self = fixtures.Write("SoftwareCases/.MingCleanUp.Vault/Steam/logs/content_log.previous.txt", [9]);
     var report = new ScanEngine().Scan(new ScanOptions(root), null, default);
+    Require(report.Items.All(x => x.Path != art && x.Path != text || x.Eligibility == Eligibility.Locked), "cache prefixes cannot override source or personal files");
+    Require(Find(report, block).Eligibility == Eligibility.Selectable, "known Chromium cache block");
     Require(Find(report, steam).Eligibility == Eligibility.Selectable && Find(report, steam).Reason.Contains("排障"), "Steam old log only");
     Require(report.Items.All(item => item.Path != current), "current Steam log stays out");
     Require(Find(report, shader).Eligibility == Eligibility.Selectable, "Steam shader cache");
