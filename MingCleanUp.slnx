@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Core/MingCleanUp.Core.csproj" />
+    <Project Path="src/Services/MingCleanUp.Services.csproj" />
+    <Project Path="src/App/MingCleanUp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Analysis/MingCleanUp.Analysis.Tests.csproj" />
+    <Project Path="tests/Services/MingCleanUp.Tests.csproj" />
+    <Project Path="tests/Review/ReviewChecks.csproj" />
+    <Project Path="tests/Ui/MingCleanUp.UiTests.csproj" />
+  </Folder>
+</Solution>
