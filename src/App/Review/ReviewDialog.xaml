@@ -1,0 +1,167 @@
+<Window x:Class="MingCleanUp.Review.ReviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="复核所选文件" Width="765" Height="580" MinWidth="580" MinHeight="490"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#F7F6F2" Foreground="#202A27" FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ReviewTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid x:Name="ReviewLayout" Background="{StaticResource ReviewBackground}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="20,17,20,11">
+            <TextBlock x:Name="Heading" Text="复核所选文件" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock Text="点击文件名查看详情。取消勾选可将文件移出本次清单。"
+                       Foreground="{StaticResource ReviewMuted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <Border x:Name="HiddenNotice" Visibility="Collapsed" CornerRadius="6"
+                    Background="{StaticResource ReviewAmberPale}" Padding="10,7" Margin="0,11,0,0">
+                <TextBlock x:Name="HiddenCount" FontWeight="SemiBold" Foreground="{StaticResource ReviewAmber}"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </Border>
+        </StackPanel>
+        <Grid Grid.Row="1" Margin="20,0,20,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.28*" MinWidth="285" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" MinWidth="208" />
+            </Grid.ColumnDefinitions>
+            <ListBox x:Name="ReviewList" Background="{StaticResource ReviewSurface}" Padding="4"
+                     BorderBrush="{StaticResource ReviewLine}" BorderThickness="1"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                     ScrollViewer.CanContentScroll="True" KeyboardNavigation.TabNavigation="Once"
+                     AutomationProperties.Name="本次处置条目" PreviewKeyDown="OnListPreviewKeyDown">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="{x:Type ListBoxItem}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                                    <Border x:Name="RowFace" Background="Transparent" BorderBrush="Transparent"
+                                            BorderThickness="1" CornerRadius="5">
+                                        <ContentPresenter HorizontalAlignment="Stretch" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="RowFace" Property="Background" Value="{StaticResource ReviewBackground}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="RowFace" Property="Background" Value="{StaticResource ReviewAccentPale}" />
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter TargetName="RowFace" Property="BorderBrush" Value="{StaticResource ReviewAccent}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="7,7,8,7">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="25" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <CheckBox Grid.RowSpan="2" VerticalAlignment="Top" Margin="0,2,0,0"
+                                      Style="{StaticResource ReviewCheckBox}" Padding="0"
+                                      IsChecked="{Binding Included, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      AutomationProperties.Name="{Binding DisplayName, StringFormat='纳入 {0}'}"
+                                      AutomationProperties.HelpText="{Binding Row.Path}" />
+                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                       FontWeight="SemiBold" Margin="0,0,8,2" />
+                            <TextBlock Grid.Column="2" Text="{Binding SizeText}" Foreground="{StaticResource ReviewMuted}"
+                                       HorizontalAlignment="Right" />
+                            <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" Text="{Binding Row.Path}"
+                                       Foreground="{StaticResource ReviewMuted}" TextTrimming="CharacterEllipsis" />
+                            <WrapPanel Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2">
+                                <TextBlock Text="筛选范围外" Foreground="{StaticResource ReviewAmber}" FontWeight="SemiBold"
+                                           Visibility="{Binding Row.Hidden, Converter={StaticResource VisibleWhenTrue}}" Margin="0,3,9,0" />
+                                <TextBlock Text="个人资料" Foreground="{StaticResource ReviewMuted}"
+                                           Visibility="{Binding Row.Personal, Converter={StaticResource VisibleWhenTrue}}" Margin="0,3,9,0" />
+                                <TextBlock x:Name="WithdrawnLabel" Text="已移出本次清单"
+                                           Foreground="{StaticResource ReviewMuted}" Margin="0,3,9,0" Visibility="Collapsed" />
+                            </WrapPanel>
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Included}" Value="False">
+                                <Setter TargetName="WithdrawnLabel" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptyList" Text="本次清单没有条目。" Margin="12"
+                       Foreground="{StaticResource ReviewMuted}" Visibility="Collapsed" IsHitTestVisible="False" />
+            <Border x:Name="EntryDetails" Grid.Column="2" CornerRadius="6" Background="{StaticResource ReviewSurface}"
+                    BorderBrush="{StaticResource ReviewLine}" BorderThickness="1" Padding="12,10"
+                    DataContext="{Binding SelectedItem, ElementName=ReviewList}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel>
+                        <TextBlock Text="文件详情" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8" />
+                        <TextBlock Text="来源路径" Foreground="{StaticResource ReviewMuted}" Margin="0,0,0,3" />
+                        <TextBox x:Name="SourcePath" Text="{Binding Row.Path, Mode=OneWay}"
+                                 Style="{StaticResource ReviewPathField}" AutomationProperties.Name="来源路径" />
+                        <TextBlock Text="保留路径" Foreground="{StaticResource ReviewMuted}" Margin="0,10,0,3" />
+                        <TextBox x:Name="KeepPath" Text="{Binding KeepPathText, Mode=OneWay}"
+                                 Style="{StaticResource ReviewPathField}" AutomationProperties.Name="保留路径" />
+                        <TextBlock Text="处理依据" Foreground="{StaticResource ReviewMuted}" Margin="0,10,0,3" />
+                        <TextBlock Text="{Binding ReasonText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" Background="{StaticResource ReviewSurface}" BorderBrush="{StaticResource ReviewLine}"
+                BorderThickness="0,1,0,0" Padding="20,10,20,13">
+            <StackPanel>
+                <WrapPanel x:Name="ChoiceControls" Margin="0,1,0,7">
+                    <CheckBox x:Name="IsolateOption" Content="移入隔离区" Style="{StaticResource ReviewCheckBox}"
+                              Margin="0,0,20,0" />
+                    <CheckBox x:Name="RememberOption" Content="记住我的选择" Style="{StaticResource ReviewCheckBox}" />
+                </WrapPanel>
+                <TextBlock x:Name="IsolationDetail" Text="移到同卷隔离区，可从隔离清单恢复。"
+                           Foreground="{StaticResource ReviewMuted}" TextWrapping="Wrap" />
+                <Border x:Name="RiskNotice" Visibility="Collapsed" CornerRadius="6" Padding="9,6"
+                        Background="{StaticResource ReviewDangerPale}">
+                    <TextBlock x:Name="RiskText" Foreground="{StaticResource ReviewDangerText}" FontWeight="SemiBold"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                </Border>
+                <TextBlock x:Name="PreferenceError" Visibility="Collapsed" Margin="0,6,0,0"
+                           Foreground="{StaticResource ReviewDangerText}" TextWrapping="Wrap"
+                           Text="无法更新记忆选项。请检查设置目录的写入权限，再确认本次处置。"
+                           AutomationProperties.LiveSetting="Assertive" />
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SelectionCount" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Margin="0,0,8,0" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="CancelButton" Content="取消" Style="{StaticResource ReviewButton}"
+                                IsCancel="True" Margin="0,0,8,0" />
+                        <Button x:Name="ConfirmButton" Style="{StaticResource ReviewPrimaryButton}" Click="OnConfirm" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
