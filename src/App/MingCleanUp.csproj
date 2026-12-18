@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>MingCleanUp</RootNamespace>
+    <AssemblyName>MingCleanUp</AssemblyName>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Services/MingCleanUp.Services.csproj" />
+    <Resource Include="Assets/*.png" />
+    <Resource Include="Assets/*.ico" />
+  </ItemGroup>
+</Project>

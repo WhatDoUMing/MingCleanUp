@@ -1,0 +1,14 @@
+.tools/
+.work/
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.sqlite*
+*.local.json
+TestResults/
+artifacts/
+MingCleanUp.Data/
+*.dmp
+
