@@ -8,6 +8,7 @@ internal static partial class Tests
     static string parent = null!, sandbox = null!;
     static int Main(string[] args)
     {
+        if (args is ["--codex-live"]) return LiveCodex().GetAwaiter().GetResult();
         if (args is ["--read-recording", var file])
         {
             var record = System.Text.Json.JsonSerializer.Deserialize<PreviewManifest>(File.ReadAllText(file))!;
@@ -24,6 +25,7 @@ internal static partial class Tests
         Directory.CreateDirectory(sandbox);
         try
         {
+            AgentChecks().GetAwaiter().GetResult();
             Basic();
             Halt();
             Guard();

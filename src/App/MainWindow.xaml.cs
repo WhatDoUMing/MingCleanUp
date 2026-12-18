@@ -40,9 +40,11 @@ public partial class MainWindow : Window
     string statusLine = "";
     static readonly ViewId[] Categories = [ViewId.Agent, ViewId.Personal, ViewId.Duplicates, ViewId.Cache, ViewId.Large];
 
-    internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null)
+    internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null,
+        Func<string, IAnalysisProvider>? analysisFactory = null)
     {
         this.store = store;
+        createAnalysis = analysisFactory ?? (model => new CodexProvider(model));
         settings = Workspace.Load(store);
         createService = serviceFactory ?? ((blocked, approved) => new VaultService(store, blocked, approved));
         InitializeComponent();
@@ -219,6 +221,13 @@ public partial class MainWindow : Window
                 scopeButton.Height = 39;
                 scopeButton.MaxWidth = 210;
                 scopeButton.ToolTip = "更改扫描范围\n" + scope;
+                if (report?.Items.Count > 0 && (page == ViewId.Home || ItemsFor(page).Any()))
+                {
+                    var analyze = Button("AI 分析", () => _ = Analyze(), "Action", "\uE945");
+                    analyze.Height = 39;
+                    analyze.ToolTip = page == ViewId.Home ? "使用 Codex 分析本次扫描结果" : "仅分析当前筛选出的项目";
+                    Tools.Children.Add(analyze.Space(right: 10));
+                }
                 Tools.Children.Add(scopeButton.Space(right: 10));
                 Tools.Children.Add(scanButton);
             }
@@ -278,6 +287,7 @@ public partial class MainWindow : Window
     void InvalidateReport()
     {
         report = null;
+        advice.Clear();
         changes.Clear();
         selected.Clear();
         keepers.Clear();

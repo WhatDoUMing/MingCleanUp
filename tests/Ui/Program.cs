@@ -164,7 +164,8 @@ internal static partial class Program
             var settings = new Workspace { Root = root, Deep = true };
             settings.Save(store);
             var testVault = Path.Combine(root, ".MingCleanUp.Vault", "合成隔离区");
-            window = new MainWindow(store, (paths, manifests) => new VaultService(store, paths, manifests, testVault))
+            var fakeAgent = new DemoProvider();
+            window = new MainWindow(store, (paths, manifests) => new VaultService(store, paths, manifests, testVault), _ => fakeAgent)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false,
                 Left = -18000, Top = -18000, Width = 1230, Height = 804
@@ -175,8 +176,10 @@ internal static partial class Program
             await Capture("results");
             var report = Read<ScanReport>("report");
             Check(report.Files == 19 && report.Items.Count(x => x.Category == Category.Duplicate) == 2, "scan and duplicate grouping");
+            await AgentWalkthrough(fakeAgent);
             await window.Scan();
             Check(Read<Dictionary<string, long>>("changes").Count > 1, "same scope history");
+            Check(Read<Dictionary<string, AgentAdvice>>("advice").Count == 0, "rescan clears stale advice");
             await Idle();
             Click("Agent 迭代");
             await Idle();

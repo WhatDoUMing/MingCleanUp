@@ -1,16 +1,18 @@
 using System.IO;
 using System.Text.Json;
-using MingCleanUp.Services;
 using MingCleanUp.Core;
 
-namespace MingCleanUp;
+namespace MingCleanUp.Services;
 
-internal sealed class Workspace
+public sealed class Workspace
 {
+    public static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MingCleanUp");
+
     public string Root { get; set; } = Directory.Exists(@"D:\") ? @"D:\" : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     public int IdleDays { get; set; } = 180;
     public int LargeMiB { get; set; } = 256;
     public bool Deep { get; set; }
+    public string CodexModel { get; set; } = "";
     public List<string> Protected { get; set; } = [];
     public List<PreviewManifest> Approved { get; set; } = [];
     public List<string> Published { get; set; } = [];
@@ -31,9 +33,17 @@ internal sealed class Workspace
         return folder.FullName;
     }
 
-    public IEnumerable<string> Exclusions(LocalStore store) =>
-        Protected.Concat([InstallRoot(), store.DirectoryPath,
+    public IEnumerable<string> Exclusions(LocalStore store) => Exclusions(store.DirectoryPath);
+
+    public IEnumerable<string> Exclusions(string dataFolder) =>
+        Protected.Concat([InstallRoot(), dataFolder,
             Path.Combine(Path.GetPathRoot(Root)!, ".MingCleanUp.Vault")]).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    public static Workspace ReadForAnalysis(string folder)
+    {
+        using var store = LocalStore.OpenReadOnly(folder);
+        return store?.Read<Workspace>("app", "options") ?? new Workspace();
+    }
 
     public bool Locked(Finding file) => file.Eligibility == Eligibility.Locked ||
         Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase) || Protection.IsBlocked(file.Path, Protected);
@@ -53,5 +63,3 @@ internal sealed class Workspace
         return manifest with { ProjectRoot = DiskGuard.Normalize(manifest.ProjectRoot) };
     }
 }
-
-internal enum ViewId { Home, Agent, Personal, Duplicates, Cache, Large, Vault, Protected, Settings }

@@ -37,7 +37,9 @@ try {
     }
     Write-Host '[Recorder]'
     & (Join-Path $project 'tests\Recorder\Check.ps1')
-    Write-Host 'All five suites passed.'
+    Write-Host '[CLI]'
+    & (Join-Path $project 'tests\Cli\Check.ps1')
+    Write-Host 'All six suites passed.'
 } finally {
     Pop-Location
 }

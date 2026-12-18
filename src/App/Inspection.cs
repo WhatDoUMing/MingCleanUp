@@ -38,8 +38,16 @@ public partial class MainWindow
         links.Children.Add(Button("定位", () => Locate(file.Path), "Quiet", "\uE8B7"));
         if (!file.IsDirectory && !settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
             links.Children.Add(Button("始终保留", () => Protect(file.Path, true), "Quiet", "\uE72E"));
+        if (!open && !settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
+            links.Children.Add(Button(advice.ContainsKey(file.Path) ? "重新分析" : "AI 单项分析",
+                () => _ = Analyze(file), "Quiet"));
         Add(links);
         Add(Divider().Space(0, 2, 0, 13));
+        if (!open && advice.TryGetValue(file.Path, out var suggestion))
+        {
+            Add(AdviceDetails(suggestion));
+            Add(Divider().Space(0, 13, 0, 13));
+        }
         if (file.NeedsKeeper && !open)
         {
             bool cross = page == ViewId.Personal;

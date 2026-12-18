@@ -23,7 +23,7 @@ public partial class App : Application
         }
         try
         {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MingCleanUp");
+            string root = Workspace.DataFolder;
             var window = new MainWindow(new LocalStore(root));
             MainWindow = window;
             window.Show();

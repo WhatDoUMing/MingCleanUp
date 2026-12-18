@@ -46,7 +46,32 @@
         </StackPanel>
         <StackPanel Grid.Column="2" VerticalAlignment="Center">
           <TextBlock Text="{Binding Space}" HorizontalAlignment="Right" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="13" Foreground="#273443"/>
-          <TextBlock Text="{Binding State}" Foreground="{Binding Color}" Margin="3,5,0,0" FontSize="11.5" HorizontalAlignment="Right"/>
+          <TextBlock Text="{Binding State}" Foreground="{Binding Color}" Margin="3,3,0,0" FontSize="11.5" HorizontalAlignment="Right"/>
+          <TextBlock Text="{Binding Suggestion}" Foreground="#6356AA" ToolTip="{Binding Summary}" FontSize="11.5" HorizontalAlignment="Right">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Style.Triggers>
+                  <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="AdviceRow">
+      <Grid Margin="10,10,12,10">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Margin="0,0,12,0">
+          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Foreground="#202634" ToolTip="{Binding File.Path}"/>
+          <TextBlock Text="{Binding Parent}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Foreground="#687180" FontSize="11.5"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1">
+          <TextBlock Text="{Binding Suggestion}" Foreground="#6356AA" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding Space}" HorizontalAlignment="Right" Foreground="#505969" Margin="0,4,0,0" FontSize="11.5"/>
         </StackPanel>
       </Grid>
     </DataTemplate>

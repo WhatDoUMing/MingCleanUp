@@ -12,10 +12,19 @@ public sealed class LocalStore : IDisposable
 
     public string DirectoryPath { get; }
 
-    public LocalStore(string folder)
+    public LocalStore(string folder) : this(folder, false) { }
+
+    internal static LocalStore? OpenReadOnly(string folder)
+    {
+        try { _ = File.GetAttributes(Path.Combine(DiskGuard.Normalize(folder), "MingCleanUp.sqlite3")); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        return new LocalStore(folder, true);
+    }
+
+    LocalStore(string folder, bool readOnly)
     {
         DirectoryPath = DiskGuard.Normalize(folder);
-        Directory.CreateDirectory(DirectoryPath);
+        if (!readOnly) Directory.CreateDirectory(DirectoryPath);
         using var pin = DiskGuard.PinDirectory(DirectoryPath);
         string file = Path.Combine(DirectoryPath, "MingCleanUp.sqlite3");
         if (File.Exists(file))
@@ -25,9 +34,10 @@ public sealed class LocalStore : IDisposable
         }
         try
         {
-            Check(Native.sqlite3_open_v2(file, out db, 2 | 4 | 0x10000, 0));
+            Check(Native.sqlite3_open_v2(file, out db, (readOnly ? 1 : 2 | 4) | 0x10000, 0));
             Check(Native.sqlite3_busy_timeout(db, 4000));
             Exec("PRAGMA trusted_schema=OFF");
+            if (readOnly) return;
             Exec("PRAGMA synchronous=FULL");
             Exec("PRAGMA temp_store=MEMORY");
             Exec("CREATE TABLE IF NOT EXISTS local_data(scope TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(scope,name))");

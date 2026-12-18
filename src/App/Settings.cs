@@ -59,9 +59,36 @@ public partial class MainWindow
         return box.Space(bottom: 16);
     }
 
+    static Grid ConnectionRow(TextBlock status, Button check)
+    {
+        var line = Cols(-1, 0);
+        line.Put(status.Space(0, 12, 20, 12));
+        line.Put(check.Space(0, 8, 0, 8), 1);
+        return line;
+    }
+
     void Configure()
     {
-        Synopsis.Text = "扫描设置将在下次扫描时生效。所有信息仅保存在本机。";
+        Synopsis.Text = "扫描与记录保存在本机。只有确认发送后才会请求 AI 分析。";
+        var model = new TextBox { Text = settings.CodexModel, Width = 192, MaxLength = 80, Padding = new Thickness(8) };
+        System.Windows.Automation.AutomationProperties.SetName(model, "Codex 模型");
+        var connection = T("使用本机已登录的 Codex，检查时不发送文件信息。", 12.5, Sub, wrap: true);
+        var check = Button("检查登录", null);
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            connection.Text = "正在检查 Codex…";
+            try
+            {
+                var provider = createAnalysis(model.Text.Trim());
+                var status = await Task.Run(() => provider.CheckAsync(default));
+                connection.Text = status.Message;
+                connection.ToolTip = status.Executable;
+                connection.Foreground = Brush(status.Available ? Teal : Warning);
+            }
+            catch { connection.Text = "暂时无法检查 Codex，请检查安装。"; }
+            finally { check.IsEnabled = true; }
+        };
         var idle = new TextBox { Text = settings.IdleDays.ToString(), Width = 86, Padding = new Thickness(8), FontSize = 14 };
         var size = new TextBox { Text = settings.LargeMiB.ToString(), Width = 86, Padding = new Thickness(8), FontSize = 14 };
         var deep = new CheckBox { IsChecked = settings.Deep, Content = "启用内容核验", VerticalAlignment = VerticalAlignment.Center };
@@ -83,6 +110,8 @@ public partial class MainWindow
                 Notice("闲置天数可填 1 至 36500，大文件起点可填 1 至 1024000 MiB");
                 return;
             }
+            if (!CodexProvider.ValidModel(model.Text.Trim())) { Notice("请填写有效的模型名称，或留空使用默认模型"); return; }
+            settings.CodexModel = model.Text.Trim();
             (settings.IdleDays, settings.LargeMiB, settings.Deep) = (days, mib, deep.IsChecked == true);
             if (SaveOptions()) { Navigate(ViewId.Home); Notice("设置已保存，下次扫描时生效"); }
         }
@@ -91,6 +120,9 @@ public partial class MainWindow
             Setting("闲置资料", "按最后修改日期筛选，不推断实际使用频率。", H(idle, T("天", 13).Space(9))),
             Setting("大文件起点", "用于筛选大型文件和工程。", H(size, T("MiB", 13).Space(9))),
             Setting("核对重复文件和生成记录", "额外读取候选文件内容。只有内容完整核验一致才认定为重复。", deep)),
+            GroupBox("AI 分析",
+            Setting("Codex 模型", "留空使用 Codex 默认模型。分析按批次调用，可能消耗账户额度。", model),
+            ConnectionRow(connection, check)),
             GroupBox("处置偏好",
             Setting("记住我的选择", saved switch
             {
@@ -178,6 +210,7 @@ public partial class MainWindow
             {
                 if (!settings.Published.Contains(canonical, StringComparer.OrdinalIgnoreCase)) settings.Published.Add(canonical);
                 selected.Remove(canonical);
+                advice.Remove(canonical);
             }
             else
             {

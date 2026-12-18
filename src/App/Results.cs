@@ -28,7 +28,7 @@ public partial class MainWindow
     int sortMode, sizeFilter;
     static readonly long[] Sizes = [0, 1L << 20, 10L << 20, 100L << 20, 1L << 30];
     static string SizeLabel(int index) => index == 0 ? "所有大小" : "至少 " + Bytes(Sizes[index]);
-    static readonly string[] SortTitles = ["默认排序", "体积从大到小", "最近修改", "最久未修改"];
+    static readonly string[] SortTitles = ["默认排序", "体积从大到小", "最近修改", "最久未修改", "按 AI 建议排序"];
     static readonly IComparer<string> ByVersion = Comparer<string>.Create((a, b) =>
         CultureInfo.InvariantCulture.CompareInfo.Compare(a, b, CompareOptions.NumericOrdering | CompareOptions.IgnoreCase));
 
@@ -79,6 +79,8 @@ public partial class MainWindow
         public string Parent { get; } = Path.GetDirectoryName(file.Path) ?? file.Path;
         public string Space { get; } = Bytes(file.Size);
         public string State => owner.Caption(file);
+        public string Suggestion => owner.advice.TryGetValue(file.Path, out var item) ? "AI " + TierName(item.Tier) : "";
+        public string? Summary => owner.advice.GetValueOrDefault(file.Path)?.Reason;
         bool Chosen => owner.selected.ContainsKey(file.Path);
         public Brush Color => Brush(Chosen || owner.IsKept(file) ? Teal : owner.settings.Locked(file) ? Muted : Blue);
         public bool CanToggle => Chosen || owner.MayPick(file);
@@ -277,6 +279,7 @@ public partial class MainWindow
             1 => items.OrderByDescending(x => x.Size),
             2 => items.OrderByDescending(x => x.ModifiedUtc),
             3 => items.OrderBy(x => x.ModifiedUtc),
+            4 => items.OrderBy(f => advice.TryGetValue(f.Path, out var item) ? (int)item.Tier : 3).ThenByDescending(f => f.Size),
             _ when page == ViewId.Agent => items.OrderBy(f => f.Group, ByVersion).ThenBy(f => f.Path, ByVersion),
             _ when page == ViewId.Duplicates => items.OrderByDescending(x => x.Size).ThenBy(x => x.Group),
             _ => items.OrderByDescending(x => x.Size)
@@ -334,6 +337,7 @@ public partial class MainWindow
                 throw new IOException("保留件自扫描后已变化，请重新扫描");
             foreach (var f in selected.Values.Where(p => p.File.Group == file.Group).ToArray()) selected.Remove(f.File.Path);
             keepers[file.Group] = file;
+            foreach (var peer in report!.Items.Where(x => x.Group == file.Group)) advice.Remove(peer.Path);
             keeperProofs[file.Group] = proof;
             Notice("已指定保留件，本组之前的选择已清空");
         }
@@ -358,6 +362,8 @@ public partial class MainWindow
     {
         if (tally == null || multi == null || rows == null) return;
         tally.Text = $"显示 {visible.Count:N0} / {results.Length:N0} 项";
+        if (advice.Count > 0 && visible.Count(advice.ContainsKey) is > 0 and var reviewed)
+            tally.Text += $"    AI {reviewed:N0} 项";
         if (page != ViewId.Agent) return;
         var count = BatchCandidates().Length;
         multi.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;

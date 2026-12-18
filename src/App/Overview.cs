@@ -60,6 +60,7 @@ public partial class MainWindow
         card.Put(art, 2);
         var panel = Box(card, Paper, 16, line: true);
         content.Children.Add(panel);
+        if (report != null && advice.Count != 0) content.Children.Add(AnalysisSummary());
 
         var columns = Cols(-1.22, 18, -1);
         columns.Margin = new Thickness(0, 20, 0, 0);
@@ -100,7 +101,7 @@ public partial class MainWindow
         columns.Put(Box(side, Paper, 14, 18, true), 2);
         content.Children.Add(columns);
 
-        var foot = report == null ? "分析在本机完成，文件不会自动删除。" :
+        var foot = report == null ? "扫描在本机完成。AI 分析由你单独发起，文件不会自动删除。" :
             $"统计为可访问文件的逻辑大小。硬链接已合并 {report.HardLinkAliases:N0} 个，分类大小不代表可释放空间。";
         var footer = Cols(22, -1, 0);
         footer.Put(Symbol("\uE72E", 13, Muted));
