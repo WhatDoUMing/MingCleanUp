@@ -11,7 +11,7 @@ public static partial class DiskGuard
     const uint AttributesOnly = 0x80, Read = 0x80000000, DeleteAccess = 0x10000;
     const uint NoFollow = 0x00200000, DirectoryFlag = 0x02000000;
     const uint Unsupported = 0x400 | 0x1000 | 0x40000 | 0x400000;
-    const uint AllSharing = 7;
+    const uint AllSharing = 7, ProtectedFlags = 1 | 2 | 4 | 0x40 | 0x4000;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeInfo
@@ -90,6 +90,15 @@ public static partial class DiskGuard
             handles.Push(h);
             Verify(h, true);
         }
+        public string Fingerprint(string expected)
+        {
+            CheckLocation(handles.Peek(), expected);
+            using var digest = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            foreach (var handle in handles)
+                digest.AppendData(Convert.FromHexString(Identity(handle)));
+            return Convert.ToHexString(digest.GetHashAndReset());
+        }
+
         public void Dispose()
         {
             while (handles.TryPop(out var h)) h.Dispose();
@@ -125,10 +134,8 @@ public static partial class DiskGuard
 
     internal static string DirectoryId(string path)
     {
-        using var h = Open(Normalize(path), AttributesOnly, 3, true);
-        Verify(h, true);
-        CheckLocation(h, path);
-        return Identity(h);
+        using var pins = (Pins)PinDirectory(path);
+        return pins.Fingerprint(Normalize(path));
     }
 
     static unsafe string Identity(SafeFileHandle h)
@@ -159,7 +166,7 @@ public static partial class DiskGuard
         var info = Verify(h, false);
         var time = DateTime.FromFileTimeUtc(((long)info.WriteHigh << 32) | info.WriteLow);
         return new(Identity(h), ((long)info.SizeHigh << 32) | info.SizeLow,
-            time, info.Links, streams && HasStreams(h));
+            time, info.Links, streams && HasStreams(h), info.Attributes & ProtectedFlags);
     }
 
     // Fast path for a child of a directory already pinned by the enumerator.
@@ -191,7 +198,7 @@ public static partial class DiskGuard
         {
             var meta = Verify(h, false);
             CheckLocation(h, full);
-            if (mutate && (meta.Attributes & (1 | 2 | 4 | 0x40 | 0x4000)) != 0)
+            if (mutate && (meta.Attributes & ProtectedFlags) != 0)
                 throw new IOException("只读、隐藏或系统文件受保护");
             return new FileStream(h, FileAccess.Read, 65536, false);
         }

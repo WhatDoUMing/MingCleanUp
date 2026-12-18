@@ -7,7 +7,7 @@ public sealed record ScanOptions(string Root, int IdleDays = 180, bool Deep = fa
     long LargeBytes = 268435456, IReadOnlyList<string>? Exclusions = null);
 public sealed record ScanProgress(long Files, long Bytes, string Current, string Phase);
 public sealed record FolderTotal(string Path, long Bytes, long Files);
-public sealed record FileStamp(string FileId, long Size, DateTime ModifiedUtc, uint Links, bool HasStreams);
+public sealed record FileStamp(string FileId, long Size, DateTime ModifiedUtc, uint Links, bool HasStreams, uint ProtectedAttributes = 0);
 
 public sealed partial class ScanReport
 {

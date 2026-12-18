@@ -12,7 +12,7 @@ using System.Security.Cryptography;
 
 namespace MingCleanUp.UiTests;
 
-internal static class Program
+internal static partial class Program
 {
     static MainWindow window = null!;
     static int status = 1;
@@ -31,6 +31,16 @@ internal static class Program
         var app = new Application();
         app.Resources = new ResourceDictionary { Source = new Uri("/MingCleanUp;component/Theme.xaml", UriKind.Relative) };
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Window popup && popup != window)
+            {
+                popup.ShowInTaskbar = false;
+                popup.Opacity = 0;
+                popup.Left = -18000;
+                popup.Top = -18000;
+            }
+        }));
         app.Dispatcher.BeginInvoke(async () =>
         {
             try { await Run(); status = 0; }
@@ -153,7 +163,8 @@ internal static class Program
             var store = new LocalStore(Path.Combine(root, "测试状态"));
             var settings = new Workspace { Root = root, Deep = true };
             settings.Save(store);
-            window = new MainWindow(store)
+            var testVault = Path.Combine(root, ".MingCleanUp.Vault", "合成隔离区");
+            window = new MainWindow(store, (paths, manifests) => new VaultService(store, paths, manifests, testVault))
             {
                 WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false,
                 Left = -18000, Top = -18000, Width = 1230, Height = 804
@@ -181,6 +192,7 @@ internal static class Program
             Check(List().Items.Count == 13 && Selected().Count == 0, "twelve iterations plus source, no default selection");
             Focus("v12\\");
             Click("将这份设为保留件");
+            await Until(() => Read<ListBox?>("rows") != null);
             Focus("v3\\预览");
             Click("打开原件对照");
             await Until(() => Find("确认为预览稿，加入清单") != null);
@@ -208,7 +220,10 @@ internal static class Program
             Check(Selected().Count == 2, "personal item added only after confirmation");
             var plan = ReviewPlan.Build(Read<ScanReport>("report"), Selected().Values, settings.Exclusions(store));
             Check(plan.Items.Count == 2 && plan.Items.Count(x => x.Keeper != null) == 1, "proofs survive filtering");
-            Click("清空选择");
+            await WithdrawAndRestore(store, root, project);
+            Click("空间概览");
+            await window.Scan();
+            await Idle();
             Click("重复文件");
             await Capture("duplicates");
             Click("缓存与残留");
@@ -224,10 +239,16 @@ internal static class Program
             window.Height = 620;
             await Capture("narrow", 120);
             Check(Selected().Count == 0 && File.Exists(Path.Combine(project, "output", "v3", "独有源图.psd")),
-                "read-only walkthrough preserved all originals");
+                "withdrawn and restored samples survived the walkthrough");
+            window.Width = 1230;
+            window.Height = 804;
+            await Idle();
+            await PermanentWorkflow(root, project, store);
         }
         finally
         {
+            foreach (Window open in Application.Current.Windows.Cast<Window>().Where(x => x != window).Reverse().ToArray())
+                open.Close();
             window?.Close();
             if (Path.GetDirectoryName(root) == parent && Path.GetFileName(root).StartsWith("整理示例-")
                 && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0)

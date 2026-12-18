@@ -70,6 +70,12 @@ internal sealed class VaultFiles(string? privateRoot = null)
         throw DiskGuard.Error("无法确认路径状态");
     }
 
+    internal static void Delete(FileStream file)
+    {
+        if (!SetFileInformationByHandle(file.SafeFileHandle, 4, [1, 0, 0, 0], 4))
+            throw DiskGuard.Error("无法完成永久删除，文件可能已被占用");
+    }
+
     internal static void Rename(FileStream file, string destination)
     {
         var name = Encoding.Unicode.GetBytes(@"\\?\" + DiskGuard.Normalize(destination));

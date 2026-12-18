@@ -65,7 +65,7 @@ public partial class MainWindow
                 }).Space(bottom: 9));
             }
             else if (CanKeep(file) && !kept)
-                Add(Button(keeper == null ? "将这份设为保留件" : "改为保留这份", () => Keep(file),
+                Add(Button(keeper == null ? "将这份设为保留件" : "改为保留这份", () => _ = Keep(file),
                     keeper == null ? "Solid" : "Action", "\uE8EC").Space(bottom: 9));
         }
 
@@ -189,6 +189,8 @@ public partial class MainWindow
             var snap = await Task.Run(() => ReadSnapshot(file, token), token);
             var reference = keeper == null ? null : await Task.Run(() => ReadSnapshot(keeper, token), token);
             token.ThrowIfCancellationRequested();
+            if (reference != null && reference.Proof != keeperProofs.GetValueOrDefault(file.Group))
+                throw new IOException("保留件在指定后发生变化，请重新扫描。");
             preview.Children.Clear();
             var pair = reference == null ? Cols(-1) : Cols(-1, 10, -1);
             pair.Put(PreviewTile(snap, "当前原件"));
@@ -209,7 +211,7 @@ public partial class MainWindow
                 preview.Children.Add(Button(title, () =>
                 {
                     if (token.IsCancellationRequested || !MayPick(file) || keeper != keepers.GetValueOrDefault(file.Group)) return;
-                    selected[file.Path] = new Pick(file, keeper, snap.Proof.Digest);
+                    selected[file.Path] = new Pick(file, keeper, snap.Proof, reference?.Proof);
                     RefreshChecks();
                     Notice("已加入本次清单");
                 }, "Solid").Space(bottom: 8));

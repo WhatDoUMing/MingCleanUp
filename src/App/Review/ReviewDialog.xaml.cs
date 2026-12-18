@@ -23,7 +23,7 @@ public sealed partial class ReviewDialog : Window
 
     public bool RememberChoice => !_purgeOnly && RememberOption.IsChecked == true;
 
-    public ReviewDialog(IReadOnlyList<ReviewRow> rows, string preferencesDirectory, bool purgeOnly = false)
+    public ReviewDialog(IReadOnlyList<ReviewRow> rows, string preferencesDirectory, bool purgeOnly = false, string? isolationFolder = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -38,6 +38,12 @@ public sealed partial class ReviewDialog : Window
         _entries = rows.Select(row => new ReviewEntry(row)).ToArray();
 
         InitializeComponent();
+        IsolationDetail.Text = "同卷隔离可恢复，暂不释放空间。取消勾选将直接永久删除。";
+        if (!string.IsNullOrEmpty(isolationFolder))
+        {
+            IsolationDetail.Text += "\n隔离位置    " + isolationFolder;
+            IsolationDetail.ToolTip = isolationFolder;
+        }
         ReviewList.ItemsSource = _entries.OrderByDescending(entry => entry.Row.Hidden).ToArray();
         if (_entries.Length > 0)
             ReviewList.SelectedIndex = 0;

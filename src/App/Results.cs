@@ -294,18 +294,32 @@ public partial class MainWindow
         {
             if (!MayPick(f)) { Notice(f.NeedsKeeper && !settings.Locked(f) ? "请先指定本组保留件" : "此项受保护"); return; }
             if (NeedsReview(f)) { Inspect(f, true); return; }
-            selected.Add(f.Path, new Pick(f, keepers.GetValueOrDefault(f.Group)));
+            selected.Add(f.Path, new Pick(f, keepers.GetValueOrDefault(f.Group), null, keeperProofs.GetValueOrDefault(f.Group)));
         }
         RefreshChecks();
     }
 
-    void Keep(Finding file)
+    async Task Keep(Finding file)
     {
-        if (!CanKeep(file)) return;
-        foreach (var f in groups[file.Group]) selected.Remove(f.Path);
-        keepers[file.Group] = file;
-        RefreshChecks();
-        Notice("已指定保留件，本组之前的选择已清空");
+        if (op != null || !CanKeep(file)) return;
+        var source = Begin("正在核验保留件", "核对文件身份与完整内容");
+        Tools.Children.Add(Button("取消", () => source.Cancel()));
+        Body.Children.Add(T(file.Path, 14, Sub, wrap: true));
+        try
+        {
+            var proof = await Task.Run(() => FileProof.Read(file.Path, source.Token));
+            source.Token.ThrowIfCancellationRequested();
+            if (proof.Stamp.FileId != file.FileId || proof.Stamp.ModifiedUtc != file.ModifiedUtc ||
+                proof.Stamp.Size != file.Size || file.Digest.Length > 0 && proof.Digest != file.Digest)
+                throw new IOException("保留件自扫描后已变化，请重新扫描");
+            foreach (var f in selected.Values.Where(p => p.File.Group == file.Group).ToArray()) selected.Remove(f.File.Path);
+            keepers[file.Group] = file;
+            keeperProofs[file.Group] = proof;
+            Notice("已指定保留件，本组之前的选择已清空");
+        }
+        catch (OperationCanceledException) { Notice("已取消核对"); }
+        catch (Exception e) { Error(e); }
+        finally { Finish(page); }
     }
 
     Finding[] BatchCandidates() => rows?.SelectedItem is ResultLine row && row.File.Group.Length > 0
@@ -315,7 +329,7 @@ public partial class MainWindow
     void BatchPick()
     {
         var batch = BatchCandidates();
-        foreach (var f in batch) selected[f.Path] = new Pick(f, keepers[f.Group]);
+        foreach (var f in batch) selected[f.Path] = new Pick(f, keepers[f.Group], null, keeperProofs[f.Group]);
         RefreshChecks();
         Notice($"已加入当前组内可见的 {batch.Length} 份可重建预览");
     }

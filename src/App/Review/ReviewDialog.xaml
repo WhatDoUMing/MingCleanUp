@@ -139,7 +139,7 @@
                               Margin="0,0,20,0" />
                     <CheckBox x:Name="RememberOption" Content="记住我的选择" Style="{StaticResource ReviewCheckBox}" />
                 </WrapPanel>
-                <TextBlock x:Name="IsolationDetail" Text="移到同卷隔离区，可从隔离清单恢复。"
+                <TextBlock x:Name="IsolationDetail" Text="同卷隔离可恢复，暂不释放空间。取消勾选将直接永久删除。"
                            Foreground="{StaticResource ReviewMuted}" TextWrapping="Wrap" />
                 <Border x:Name="RiskNotice" Visibility="Collapsed" CornerRadius="6" Padding="9,6"
                         Background="{StaticResource ReviewSurface}" BorderThickness="2,0,0,0"

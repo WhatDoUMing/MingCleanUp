@@ -4,7 +4,7 @@ using MingCleanUp.Core;
 
 namespace MingCleanUp.Services;
 
-public sealed record Pick(Finding File, Finding? Keeper = null, string? ReviewedDigest = null);
+public sealed record Pick(Finding File, Finding? Keeper = null, FileProof? ReviewedSource = null, FileProof? ReviewedKeeper = null);
 
 public sealed record FileProof(string Path, FileStamp Stamp, string Digest, string ParentId)
 {
@@ -130,7 +130,7 @@ public sealed class ReviewPlan
             var source = Match(item);
             if (!targets.Add(source.Stamp.FileId)) throw new IOException("同一个对象只能选择一次");
             if ((item.Eligibility == Eligibility.Manual || item.IsPersonal || item.Category == Category.Personal) &&
-                !source.Digest.Equals(pick.ReviewedDigest, StringComparison.Ordinal))
+                source != pick.ReviewedSource)
                 throw new IOException("请先核对当前版本的原件并逐件确认用途");
 
             FileProof? keeper = null;
@@ -142,6 +142,8 @@ public sealed class ReviewPlan
                     (item.Category == Category.Iteration && (!item.IsPreview || !baseItem.IsPreview)))
                     throw new IOException("每组需要指定另一份要保留的文件");
                 keeper = Match(baseItem);
+                if (pick.ReviewedKeeper != keeper)
+                    throw new IOException("指定保留后，保留件或其所在目录已变化，请重新核对");
                 if (item.Category == Category.Duplicate && !source.Digest.Equals(keeper.Digest, StringComparison.Ordinal))
                     throw new IOException("副本与保留件的内容不同，请重新核对");
                 retained.Add(keeper.Stamp.FileId);

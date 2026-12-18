@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     readonly LocalStore store;
     readonly Workspace settings;
     readonly Dictionary<string, Pick> selected = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, FileProof> keeperProofs = new(StringComparer.Ordinal);
     readonly Dictionary<string, Finding> keepers = new(StringComparer.Ordinal);
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     readonly Dictionary<ViewId, Button> nav = [];
@@ -39,10 +40,11 @@ public partial class MainWindow : Window
     string statusLine = "";
     static readonly ViewId[] Categories = [ViewId.Agent, ViewId.Personal, ViewId.Duplicates, ViewId.Cache, ViewId.Large];
 
-    internal MainWindow(LocalStore store)
+    internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null)
     {
         this.store = store;
         settings = Workspace.Load(store);
+        createService = serviceFactory ?? ((blocked, approved) => new VaultService(store, blocked, approved));
         InitializeComponent();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -74,6 +76,7 @@ public partial class MainWindow : Window
             }
         };
         Closing += OnClosing;
+        Loaded += (_, _) => { if (Vault().Records().Any(x => x.Pending)) _ = Reconcile(false); };
         Closed += (_, _) => { CancelPreview(); toastTimer.Stop(); store.Dispose(); };
         PopulateMenu();
         Navigate(ViewId.Home);
@@ -192,7 +195,7 @@ public partial class MainWindow : Window
         navigating = true;
         try
         {
-            if (reset) { query = ""; selectedGroup = ""; focusPath = null; sortMode = 0; }
+            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = 0; }
             search = null;
             scopeButton = null;
             ClearInspection();
@@ -274,6 +277,7 @@ public partial class MainWindow : Window
         changes.Clear();
         selected.Clear();
         keepers.Clear();
+        keeperProofs.Clear();
         statusLine = "";
     }
 

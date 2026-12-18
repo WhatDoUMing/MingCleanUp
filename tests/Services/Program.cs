@@ -22,6 +22,11 @@ internal static partial class Tests
             Guard();
             Manifest();
             Failure();
+            Direct();
+            ClearVault();
+            Keeper();
+            Emergency();
+            MidBatch();
             Console.WriteLine($"Passed {count} service checks.");
             return 0;
         }
@@ -90,7 +95,7 @@ internal static partial class Tests
         {
             var report = Scan();
             var selected = Paths.Take(2).Select(p => new Pick(report.Items.Single(x => x.Path == p),
-                report.Items.Single(x => x.Path == Paths.Last()), Hash(p))).ToList();
+                report.Items.Single(x => x.Path == Paths.Last()), FileProof.Read(p), FileProof.Read(Paths.Last()))).ToList();
             return ReviewPlan.Build(report, selected, []);
         }
 
@@ -160,10 +165,13 @@ internal static partial class Tests
         var report = c.Scan();
         var keeper = report.Items.Single(f => f.Path == c.Paths.Last());
         var item = report.Items.Single(f => f.Path == c.Paths[0]);
-        var pick = new Pick(item, keeper, c.Hash(item.Path));
-        Reject<IOException>(() => ReviewPlan.Build(report, [pick with { ReviewedDigest = null }], []), "manual proof required");
+        var pick = new Pick(item, keeper, FileProof.Read(item.Path), FileProof.Read(keeper.Path));
+        Reject<IOException>(() => ReviewPlan.Build(report, [pick with { ReviewedSource = null }], []), "manual proof required");
         Reject<IOException>(() => ReviewPlan.Build(report, [pick with { Keeper = item }], []), "sole copy cannot be keeper");
         Reject<IOException>(() => ReviewPlan.Build(report, [pick], [c.Root]), "manual protection blocks the plan");
+        Alter(keeper.Path);
+        Reject<IOException>(() => ReviewPlan.Build(report, [pick], []), "changed keeper after preview and before review rejected");
+        Alter(keeper.Path);
         var plan = c.Plan();
         Alter(c.Paths[1]);
         var result = c.Service().Isolate(plan, plan.Items.Select(x => x.Id));
