@@ -58,6 +58,7 @@ internal static partial class Tests
             "directory names excluded and project directories remain locked");
         Check(AgentPlan.Prioritize(files).Take(4).Select(f => f.Category).Distinct().Count() == 4, "overview balances categories");
         await InventoryChecks(files);
+        await HandoffChecks(files);
         await LargeInventory();
         await AdapterChecks(files);
         await AgentCommandChecks();

@@ -22,7 +22,7 @@ internal sealed class AnalysisDialog : Window
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Width = Math.Min(618, owner.ActualWidth - 30);
-        Height = Math.Min(578, owner.ActualHeight - 30);
+        Height = Math.Min(552, owner.ActualHeight - 30);
         MinWidth = 485;
         MinHeight = 410;
         var root = Rows(0, -1, 0);
@@ -36,8 +36,8 @@ internal sealed class AnalysisDialog : Window
         AutomationProperties.SetName(model, "模型或接入点");
         var names = new CheckBox { Content = "后续扫描也允许发送文件名（可能包含个人信息）", VerticalContentAlignment = VerticalAlignment.Center };
         var fields = Cols(-1, 16, -1);
-        fields.Put(Stack(T("默认助手", 13, Ink, true).Space(bottom: 7), picker));
-        fields.Put(Stack(T("模型或接入点", 13, Ink, true).Space(bottom: 7), model), 2);
+        var assistantField = fields.Put(Stack(T("默认助手", 13, Ink, true).Space(bottom: 7), picker));
+        var modelField = fields.Put(Stack(T("模型或接入点", 13, Ink, true).Space(bottom: 7), model), 2);
         var hint = T("", 13, Sub, wrap: true);
         var status = T("", 12.5, Sub, wrap: true);
         var check = Button("检查配置", null);
@@ -58,14 +58,21 @@ internal sealed class AnalysisDialog : Window
         var apply = Button("同意并启用", null, "Solid");
         void Accept(AgentBinding choice) { Choice = choice; DialogResult = true; }
         var local = Button("仅本地扫描", () => Accept(new("local")), "Quiet");
-        var buttons = Cols(0, -1, 0, 0);
+        var chat = Button("使用对话分析", () => Accept(new("chat", ChatSource: AgentBinding.Options[picker.SelectedIndex])), "Quiet");
+        var buttons = Cols(0, 0, -1, 0, 0);
         buttons.Put(local);
-        buttons.Put(cancel, 2);
-        buttons.Put(apply.Space(left: 10), 3);
+        buttons.Put(chat, 1);
+        buttons.Put(cancel, 3);
+        buttons.Put(apply.Space(left: 10), 4);
         root.Put(buttons.Space(top: 14), 0, 2);
 
         string Id() => AgentBinding.Options[picker.SelectedIndex];
-        AgentBinding Requested() => new(Id(), model.Text.Trim(), names.IsChecked == true, Id() != "local");
+        AgentBinding Requested() => Id() switch
+        {
+            "local" => new("local"),
+            "chat" => new("chat", ChatSource: current.ChatSource),
+            _ => new(Id(), model.Text.Trim(), names.IsChecked == true, true)
+        };
         int version = 0;
         var lifetime = new CancellationTokenSource();
         Closed += (_, _) => { version++; lifetime.Cancel(); lifetime.Dispose(); };
@@ -76,14 +83,14 @@ internal sealed class AnalysisDialog : Window
             try
             {
                 selected.Validate();
-                if (selected.Local) { if (save) Accept(selected); return; }
+                if (!selected.Background) { if (save) Accept(selected); return; }
                 check.IsEnabled = apply.IsEnabled = false;
                 status.Text = "正在检查本机配置…";
                 status.Foreground = Brush(Sub);
                 var token = lifetime.Token;
                 var answer = await Task.Run(() => factory(selected).CheckAsync(token), token);
                 if (version != request) return;
-                status.Text = answer.Message;
+                status.Text = answer.Available ? answer.Message : answer.Message + " 也可改用对话分析。";
                 status.ToolTip = answer.Executable;
                 status.Foreground = Brush(answer.Available ? Teal : Warning);
                 if (save && answer.Available && selected == Requested()) Accept(selected);
@@ -111,16 +118,21 @@ internal sealed class AnalysisDialog : Window
         {
             ClearStatus();
             string id = Id();
-            bool offline = id == "local";
+            bool offline = id is "local" or "chat";
             model.IsEnabled = !offline;
+            modelField.Visibility = offline ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetColumnSpan(assistantField, offline ? 3 : 1);
+            Height = Math.Min(offline ? 410 : 552, owner.ActualHeight - 30);
             model.Text = id == current.Agent ? current.Model : "";
             names.IsChecked = id == current.Agent && current.IncludeNames;
-            connection.Visibility = terms.Visibility = local.Visibility = offline ? Visibility.Collapsed : Visibility.Visible;
+            connection.Visibility = terms.Visibility = chat.Visibility = offline ? Visibility.Collapsed : Visibility.Visible;
+            local.Visibility = id == "local" ? Visibility.Collapsed : Visibility.Visible;
             hint.Text = id switch
             {
                 "doubao" => "使用火山方舟 ARK_API_KEY。填写支持工具调用的模型或接入点 ID，留空使用 ARK_MODEL_ID。",
                 "dsh" => "使用本机 DSH、Node.js 和 DEEPSEEK_API_KEY。模型可留空，桌面登录不用于后台分析。",
                 "local" => "只在本机扫描和查看完整清单。不会将文件信息发送给任何助手。",
+                "chat" => "无需 API Key。扫描后点击「交给对话」，把请求粘贴到常用的助手。本机助手可将建议直接交回，网页助手可通过复制回复导入。只在你主动分享时提供脱敏特征。",
                 _ => "使用本机已登录的 Codex CLI。模型可留空，使用 Codex 默认模型。"
             };
             apply.Content = offline ? "保存" : "同意并启用";

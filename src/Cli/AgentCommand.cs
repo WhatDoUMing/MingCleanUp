@@ -9,11 +9,13 @@ internal static class AgentCommand
     {
         create ??= choice => choice.Create();
         async Task<AgentStatus> Check(AgentBinding binding) => binding.Local ? new(true, "仅在本机扫描。")
+            : binding.Chat ? new(true, "扫描后把请求发给对话助手，无需 API Key。")
             : await create(binding).CheckAsync(token);
         static object Describe(AgentBinding binding, AgentStatus status) => new
         {
             agent = binding.Agent, binding.Name, binding.Model, autoAnalyze = binding.Ready,
-            includeNames = binding.IncludeNames && binding.Ready, needsConsent = !binding.Local && !binding.Ready,
+            mode = binding.Chat ? "chat" : binding.Local ? "local" : "background", binding.ChatSource,
+            includeNames = binding.IncludeNames && binding.Ready, needsConsent = binding.Background && !binding.Ready,
             status.Available, status.Message
         };
         if (args is ["agent", "status"])
@@ -37,24 +39,48 @@ internal static class AgentCommand
         if (!install && args is not ["agent", "use", _, ..]) throw new ArgumentException();
         string idToUse = args[2].ToLowerInvariant();
         string? model = null;
-        bool names = false, authorize = false;
+        bool names = false, authorize = false, dryRun = false;
         for (int i = 3; i < args.Length; i++)
             switch (args[i])
             {
                 case "--model" when model == null && i + 1 < args.Length: model = args[++i]; break;
                 case "--include-names" when !names: names = true; break;
                 case "--allow-analysis" when !authorize: authorize = true; break;
+                case "--dry-run" when install && !dryRun: dryRun = true; break;
                 default: throw new ArgumentException();
             }
         if (names && !authorize || idToUse == "local" && authorize) throw new ArgumentException();
+        bool automatic = install && idToUse == "auto";
+        if (automatic && (model != null || authorize || names)) throw new ArgumentException();
+        if (automatic)
+        {
+            idToUse = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DSH_SESSION_ID")) ? "dsh" : "codex";
+        }
         var requested = new AgentBinding(idToUse, model ?? "", names, authorize);
         requested.Validate();
+        if (install && !authorize && model == null && AgentBinding.Existing(directory) is { } existing &&
+            (automatic || requested.Agent == existing.Agent))
+        {
+            return (0, new { schemaVersion = 1, readOnly = true, saved = false, preserved = true,
+                current = Describe(existing, await Check(existing)), launch = "启动MingCleanUp.cmd" });
+        }
         var availability = await Check(requested);
         if (authorize && !availability.Available)
             return (1, new { error = "agent_unavailable", saved = false, availability.Message });
+        string? fallbackReason = null;
+        if (install && !availability.Available && requested.Background)
+        {
+            fallbackReason = availability.Message;
+            requested = new("chat", ChatSource: automatic && idToUse == "codex" ? "" : idToUse);
+            availability = await Check(requested);
+        }
         token.ThrowIfCancellationRequested();
-        using (var store = new LocalStore(directory)) requested.Save(store);
-        return (0, new { schemaVersion = 1, readOnly = false, saved = true, current = Describe(requested, availability),
+        if (!dryRun)
+        {
+            using var store = new LocalStore(directory);
+            requested.Save(store);
+        }
+        return (0, new { schemaVersion = 1, readOnly = dryRun, saved = !dryRun, fallbackReason, current = Describe(requested, availability),
             launch = install ? "启动MingCleanUp.cmd" : null });
     }
 }

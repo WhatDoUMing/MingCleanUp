@@ -77,7 +77,7 @@ public static class AgentReview
         catch (Exception) { return new(session, provider.Name, error: "分析服务暂不可用，请检查登录或网络。"); }
     }
 
-    static InventoryReview Parse(InventorySession session, string provider, string json)
+    internal static InventoryReview Parse(InventorySession session, string provider, string json)
     {
         var catalog = session.Catalog;
         if (!session.SummaryRead || session.Inspected.Count == 0 || session.Individual && session.Inspected.Count != catalog.Count)

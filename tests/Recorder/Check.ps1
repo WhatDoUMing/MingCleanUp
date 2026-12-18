@@ -1,6 +1,10 @@
 $ErrorActionPreference = 'Stop'
 $tool = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'scripts\Record-Preview.ps1'
-$run = Join-Path $PSScriptRoot ('.fixtures\' + [Guid]::NewGuid().ToString('N'))
+$parent = if ($env:MINGCLEANUP_SAMPLE_PARENT) {
+    (Resolve-Path -LiteralPath $env:MINGCLEANUP_SAMPLE_PARENT).Path
+} else { Join-Path $PSScriptRoot '.fixtures' }
+$run = Join-Path $parent ('mc-recorder-' + [Guid]::NewGuid().ToString('N'))
+if (Test-Path -LiteralPath $run) { throw 'Recorder fixture path occupied' }
 $null = New-Item -ItemType Directory -Path $run
 $files = @('preview-v1.png', 'preview-v2.png', 'input.psd', 'render.py', 'package.json')
 try {

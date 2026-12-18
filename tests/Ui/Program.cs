@@ -178,6 +178,7 @@ internal static partial class Program
             var report = Read<ScanReport>("report");
             Check(report.Files == 19 && report.Items.Count(x => x.Category == Category.Duplicate) == 2, "scan and duplicate grouping");
             await AgentWalkthrough(fakeAgent, otherAgent);
+            await ChatWalkthrough(fakeAgent);
             var previousReview = Read<InventoryReview>("review");
             await window.Scan();
             Check(Read<Dictionary<string, long>>("changes").Count > 1, "same scope history");

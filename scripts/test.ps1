@@ -39,6 +39,10 @@ try {
     & (Join-Path $project 'tests\Recorder\Check.ps1')
     Write-Host '[CLI]'
     & (Join-Path $project 'tests\Cli\Check.ps1')
+    $services = Join-Path $project 'tests\Services\bin\Release\net10.0-windows\MingCleanUp.Tests.dll'
+    $cli = Join-Path $project 'src\Cli\bin\Release\net10.0-windows\MingCleanUp.Cli.dll'
+    dotnet $services --handoff-cli $cli
+    if ($LASTEXITCODE -ne 0) { throw 'Chat CLI handoff failed.' }
     Write-Host 'All six suites passed.'
 } finally {
     Pop-Location

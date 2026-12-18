@@ -200,6 +200,9 @@ static void CheckInstallSignals()
     var xbox = Folder(@"D:\XboxGames\Campaign", folders: ["Content"]);
     Require(xbox.Installation is { Game: true } && Folder(@"D:\XboxGames\Campaign\Content", xbox,
         ["MicrosoftGame.config"]).Installation == xbox.Installation, "Xbox root counted once");
+    var archive = Folder(@"D:\Archive-2026");
+    Require(archive.ProtectedContent && Folder(@"D:\Archive-2026\App", archive, ["tool.exe", "runtime.dll"]).Installation == null,
+        "backup ancestry is protected even if the snapshot contains an application");
     var restricted = Folder(@"D:\.MingCleanUp.Vault");
     Require(Folder(@"D:\.MingCleanUp.Vault\Game", restricted, ["demo.exe", "UnityPlayer.dll"]).Installation == null,
         "protected system area cannot become a software entry");
@@ -311,8 +314,12 @@ sealed class Fixtures : IDisposable
                 throw new InvalidOperationException("Run tests from the project root or build beneath tests/Analysis.");
             directory = new DirectoryInfo(fromProject);
         }
-        fixtureBase = Path.GetFullPath(Path.Combine(directory.FullName, ".fixtures"));
-        run = Path.GetFullPath(Path.Combine(fixtureBase, Guid.NewGuid().ToString("N")));
+        fixtureBase = DiskGuard.Normalize(Environment.GetEnvironmentVariable("MINGCLEANUP_SAMPLE_PARENT")
+            ?? Path.Combine(directory.FullName, ".fixtures"));
+        System.IO.Directory.CreateDirectory(fixtureBase);
+        using var pin = DiskGuard.PinDirectory(fixtureBase);
+        run = Path.GetFullPath(Path.Combine(fixtureBase, "mc-analysis-" + Guid.NewGuid().ToString("N")));
+        if (System.IO.Directory.Exists(run)) throw new InvalidOperationException("Analysis fixture path occupied.");
         System.IO.Directory.CreateDirectory(run);
         VerifyRoot();
     }
@@ -370,7 +377,8 @@ sealed class Fixtures : IDisposable
 
     private void VerifyRoot()
     {
-        if (Path.GetDirectoryName(run) != fixtureBase || (File.GetAttributes(fixtureBase) & FileAttributes.ReparsePoint) != 0
+        if (Path.GetDirectoryName(run) != fixtureBase || !Path.GetFileName(run).StartsWith("mc-analysis-", StringComparison.Ordinal)
+            || (File.GetAttributes(fixtureBase) & FileAttributes.ReparsePoint) != 0
             || (File.GetAttributes(run) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidOperationException("Fixture root escaped the test directory.");
     }

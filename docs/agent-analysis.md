@@ -2,19 +2,16 @@
 
 ## 让自己的 Agent 安装
 
-在 Windows 上使用 .NET 10 SDK。可以将下面这段交给能在本机运行命令的 Agent。
-
-> 在我指定的目录克隆 [MingCleanUp 仓库](https://github.com/WhatDoUMing/MingCleanUp.git)。如果已有工作副本，请保留本地改动。检查 .NET 10 SDK，在仓库根目录运行 `.\mingcleanup.cmd agent list`。按你的实际类型选择 codex、doubao 或 dsh，运行 `.\mingcleanup.cmd install --agent <名称>`。再运行 `.\mingcleanup.cmd agent status` 核对默认助手。不要把密钥放进命令、日志或仓库，不要自动开启文件名共享，也不要扫描真实磁盘。
-
-`install` 构建桌面程序和 CLI，写入当前 Windows 用户的助手偏好。保留这个目录，通过 **启动MingCleanUp.cmd** 启动。它不安装 SDK 或第三方助手，也不创建系统服务或计划任务。
+把[仓库 ZIP](https://github.com/WhatDoUMing/MingCleanUp/archive/refs/heads/main.zip)和[安装说明](../INSTALL.md)交给能操作本机的助手。以下以 Codex 为例。
 
 ```powershell
-.\mingcleanup.cmd agent list
-.\mingcleanup.cmd install --agent codex
+.\setup.cmd codex
 .\mingcleanup.cmd agent status
 ```
 
-没有授权时，首次点击 **开始扫描** 会询问是否允许后续扫描自动共享脱敏特征。如果你已明确同意，可让安装助手执行 `.\mingcleanup.cmd install --agent codex --allow-analysis`，之后无需再次确认。选择 **仅本地扫描** 将始终在本机处理，仍可浏览完整清单。关闭设置窗口会取消这次初始扫描。
+`setup.cmd` 可在当前目录准备缺失的 Windows .NET 10 SDK，再调用 `mingcleanup.cmd install --agent codex` 构建桌面程序与 CLI，保存当前 Windows 用户的选择。已有 SDK 时可直接使用 `install`。`setup.cmd auto` 保留已保存的默认设置。首次自动配置时检测 DSH 会话标记，否则检查 Codex。明确知道助手类型时请用对应名称。
+
+安装不会自动授权。未配置后台条件的助手会切到对应的对话模式。已可用的后台助手在第一次扫描时请求用户同意。若已明确获得后续自动分析的授权，安装助手可运行 `.\mingcleanup.cmd install --agent codex --allow-analysis`。显式授权时若目标不可用，命令会失败并保留原设置。使用 `--dry-run` 只检查安装结果，不保存偏好。
 
 ![首次设置分析助手与可选的文件名共享](ai-confirm.png)
 
@@ -27,6 +24,7 @@
 | Codex | 能在本机运行并已登录的 Codex CLI。支持识别 Codex 桌面版内置程序 | 可留空。需要支持只读执行、临时会话、MCP 和结构化输出 |
 | 豆包（火山方舟） | 在启动应用的环境里设置 `ARK_API_KEY`，开通支持工具调用的方舟模型。普通豆包客户端登录不能替代方舟凭据 | 模型 ID 或推理接入点 ID。留空时使用 `ARK_MODEL_ID` |
 | DSH | Node.js、可识别的 DSH 后台组件、环境变量 `DEEPSEEK_API_KEY`。后台使用隔离的临时目录，不复用桌面保存的登录 | 可留空。当前适配 `@deepseek-ai/dsh 0.2.1-rc.2`，会校验工具配置。找不到匹配版本或校验失败时停止 |
+| 对话分析 | 能接收和返回文本的助手。可运行本机命令时可直接交回建议 | 无需 API Key 或模型 ID |
 | 仅本地扫描 | 不需要模型或账号 | 不需要填写 |
 
 点击 **同意并启用** 会保存设置。如果有现成清单，立即用新助手重新分析。当前搜索、勾选和保留件继续有效。切换或停止时会取消旧任务，迟到的建议不再显示。已发送给服务商的特征无法撤回。助手不可用时保留本地扫描结果，不会自动把清单转交给另一家服务。
@@ -37,12 +35,23 @@
 .\mingcleanup.cmd agent use codex --allow-analysis
 .\mingcleanup.cmd agent use doubao --model "实际的模型或接入点ID" --allow-analysis
 .\mingcleanup.cmd agent use dsh --allow-analysis
+.\mingcleanup.cmd agent use chat
 .\mingcleanup.cmd agent use local
 ```
 
-比如要改为豆包，先在火山方舟准备密钥和支持工具调用的接入点，再选择豆包并填写 ID。应用只保存提供方、模型 ID 和授权偏好。不要在模型框粘贴密钥。运行中的桌面程序在下一次扫描前读取命令行更新的选择，正在分析时请用窗口内的切换按钮。
+只使用普通豆包聊天时，选择 **对话分析** 即可。要在后台自动调用豆包，需有可访问的火山方舟模型或接入点和相应凭据。应用只保存提供方、模型 ID 和授权偏好。不要在模型框粘贴密钥。运行中的桌面程序在下一次扫描前读取命令行更新的选择，正在分析时请用窗口内的切换按钮。
 
 参考 [Codex 非交互模式](https://developers.openai.com/codex/noninteractive/)、[Codex MCP](https://developers.openai.com/codex/mcp/) 和 [方舟工具调用](https://console.volcengine.com/ark/region:cn-beijing/docs/function-calling)。
+
+## 通过现有对话接手
+
+扫描后点击 **交给对话**。打开对话框不会读取剪贴板，也不会把清单发给任何服务。只有主动复制后才会生成请求。后台分析失败或停止时，也能临时使用这个入口。
+
+![本机助手和网页助手两种交回方式](chat-handoff.png)
+
+- **能执行本机命令的助手**。点击 **复制本机请求**，粘贴到本机助手，保持应用打开。助手在安装目录运行 `.\mingcleanup.cmd handoff <请求码> request`，可将末尾的 `request` 换为 `inspect`，通过 UTF-8 标准输入传入查询参数。最后用 `submit` 从 UTF-8 标准输入接收一个建议 JSON 对象。应核对 `accepted` 为真且 `covered` 和 `total` 相等。通道仅接受同一 Windows 用户的本机请求，不能重新指定目录或执行文件操作。
+- **网页或手机助手**。点击 **复制脱敏清单**，粘贴到对话。助手只需按清单中的格式返回 JSON。复制完整回复后回到原窗口，点击 **粘贴并核对建议**。小清单提供每项明细，大清单提供所有组的完整统计和每组一条例子。建议必须覆盖所有项目或分组。
+- **有效期与隐私**。两种方式都不会附带原始文件名、路径或内容。请求在 30 分钟后、撤销、重新扫描、更换方式、切换助手或退出应用时失效，只接受一次完整建议。编号不符、漏项、修改计数、越过保留限制都会被拒绝。已发给外部助手的数据无法撤回。
 
 ## 如何核对全量分析
 

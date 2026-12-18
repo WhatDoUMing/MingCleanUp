@@ -23,9 +23,10 @@ public partial class MainWindow
     string? analysisFailure;
     event Action? AdviceChanged;
 
-    string AgentCaption => binding.Local ? "仅本地" : !binding.Ready ? "设置助手" :
+    string AgentCaption => binding.Local ? "仅本地" : binding.Chat ? binding.Name : !binding.Ready ? "设置助手" :
         binding.Agent switch { "doubao" => "豆包", "dsh" => "DSH", _ => binding.Name };
-    string AnalysisHint => binding.Local ? "仅在本机扫描，文件不会自动删除。" : !binding.Ready ?
+    string AnalysisHint => binding.Local ? "仅在本机扫描，文件不会自动删除。" :
+        binding.Chat ? "扫描后可交给常用对话助手分析，无需 API Key。只有主动分享才会提供脱敏特征。" : !binding.Ready ?
         "首次扫描时可设置自动分析助手，也可仅在本机扫描。" :
         $"扫描后由 {AgentCaption} 自动分析{(binding.IncludeNames ? "，包含文件名" : "，不发送文件名")}。处置文件需本人确认。";
 
@@ -66,6 +67,7 @@ public partial class MainWindow
 
     void ClearAnalysis(bool closeCatalog)
     {
+        RevokeHandoff();
         var previous = analyzing;
         analyzing = null;
         previous?.Cancel();
@@ -108,6 +110,7 @@ public partial class MainWindow
     async Task StartAnalysis()
     {
         if (catalog == null || catalog.Count == 0 || !binding.Ready || analyzing != null || op != null) return;
+        RevokeHandoff();
         var snapshot = catalog;
         var choice = binding;
         using var source = new CancellationTokenSource();
@@ -150,18 +153,23 @@ public partial class MainWindow
             if (analyzing == source)
             {
                 analyzing = null;
-                UpdateAdvice();
-                RefreshAgentBar();
-                if (rows != null)
-                {
-                    foreach (var row in rows.Items.OfType<ResultLine>()) row.Update();
-                    UpdateCounts();
-                    if (!previewOpen && sortMode == 4) FilterResults();
-                    else if (!previewOpen && rows.SelectedItem is ResultLine current) Inspect(current.File);
-                }
-                AdviceChanged?.Invoke();
+                DisplayReview();
             }
         }
+    }
+
+    void DisplayReview()
+    {
+        UpdateAdvice();
+        RefreshAgentBar();
+        if (rows != null)
+        {
+            foreach (var row in rows.Items.OfType<ResultLine>()) row.Update();
+            UpdateCounts();
+            if (!previewOpen && sortMode == 4) FilterResults();
+            else if (!previewOpen && rows.SelectedItem is ResultLine current) Inspect(current.File);
+        }
+        AdviceChanged?.Invoke();
     }
 
     void RefreshAgentBar()
@@ -186,16 +194,22 @@ public partial class MainWindow
                 $"{latestQuery.Phase}    查询 {latestQuery.Queries:N0} 次    已查阅 {latestQuery.FilesExamined:N0} 项明细";
             line.Put(Button("停止分析", active.Cancel, "Quiet"), 1);
         }
-        else if (analysisFailure != null)
+        else if (review == null && catalog.Count > 0 && (binding.Chat || analysisFailure != null))
         {
-            title = $"{AgentCaption} 分析未完成";
-            detail = analysisFailure;
-            line.Put(Button("重试分析", () => _ = StartAnalysis(), "Quiet"), 1);
+            bool waiting = handoff?.Active == true;
+            title = waiting ? $"等待对话建议    {catalog.Count:N0} 项" :
+                binding.Chat ? $"{binding.Name}    {catalog.Count:N0} 项待分析" : $"{AgentCaption} 分析未完成";
+            detail = waiting ? "可以继续查看本地结果。网页回复可在「交给对话」中导入。" :
+                analysisFailure ?? "复制请求给常用助手，无需 API Key。文件名、路径和内容留在本机。";
+            var actions = H();
+            if (analysisFailure != null) actions.Children.Add(Button("重试分析", () => _ = StartAnalysis(), "Quiet"));
+            actions.Children.Add(Button("交给对话", ShowHandoff, "Action"));
+            line.Put(actions, 1);
         }
         else if (review != null)
         {
-            title = $"{AgentCaption} 已覆盖 {review.Covered:N0} / {review.Total:N0} 项    单项建议 {review.Individual:N0}    同类建议 {review.Covered - review.Individual:N0}";
-            detail = $"查阅明细 {review.Inspected:N0} 项    {limits}";
+            title = $"{review.Provider} 已覆盖 {review.Covered:N0} / {review.Total:N0} 项    单项建议 {review.Individual:N0}    同类建议 {review.Covered - review.Individual:N0}";
+            detail = $"{(review.Provider == "对话助手" ? "提供明细" : "查阅明细")} {review.Inspected:N0} 项    {limits}";
         }
         else
         {

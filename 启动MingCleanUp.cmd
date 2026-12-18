@@ -20,7 +20,7 @@ exit /b 0
 
 :failed
 echo MingCleanUp failed to start. Check the build messages above.
-echo Requires the .NET 10 SDK for Windows.
+echo Requires the .NET 10 SDK for Windows. Run setup.cmd in this folder to check prerequisites.
 echo https://dotnet.microsoft.com/download/dotnet/10.0
 pause
 exit /b 1

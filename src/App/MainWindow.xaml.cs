@@ -322,10 +322,11 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception ex) { Error(ex); return; }
-        if (!binding.Local && !binding.Ready && !SwitchAssistant(true)) return;
+        if (binding.Background && !binding.Ready && !SwitchAssistant(true)) return;
         var previous = page;
         ScanCatalog? created = null;
         bool changed = false;
+        RevokeHandoff();
         analyzing?.Cancel();
         var clock = Stopwatch.StartNew();
         var source = Begin("正在扫描", "只读扫描，可随时取消");

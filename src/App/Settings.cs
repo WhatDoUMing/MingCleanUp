@@ -67,7 +67,7 @@ public partial class MainWindow
         void UpdateAgent()
         {
             agentTitle.Text = binding.Ready ? binding.Name + (binding.Model.Length > 0 ? "    " + binding.Model : "    默认模型")
-                : binding.Local ? "仅本地扫描" : "尚未启用";
+                : binding.Local || binding.Chat ? binding.Name : "尚未启用";
             explanation.Text = AnalysisHint;
         }
         UpdateAgent();

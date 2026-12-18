@@ -56,6 +56,8 @@ try {
         @('scan', '--root', $fixture, '--limit', '2000000'), @('scan', '--root', $fixture, '--category', '5'),
         @('scan', '--root', '.'), @('scan', '--root', $project), @('scan', '--names'),
         @('install', '--agent', 'unknown'), @('agent', 'use', 'codex', '--include-names'),
+        @('agent', 'use', 'chat', '--allow-analysis'), @('agent', 'use', 'local', '--dry-run'),
+        @('install', '--agent', 'auto', '--allow-analysis'), @('handoff', 'invalid', 'request'),
         @('agent', 'use', 'local', '--allow-analysis'), @('agent', 'use', 'dsh', '--api-key', 'test'),
         @('inventory', '--root', $fixture, '--limit', '2'), @('serve', '--root', $fixture, '--relative-paths'))) {
         $failure = Invoke-AnalysisCli $bad 2
@@ -112,6 +114,13 @@ try {
             throw 'Command launcher output is not clean JSON'
         }
         Write-Host 'PASS    command launcher returns just JSON to external agents'
+        $check = @(& (Join-Path $project 'setup.cmd') chat -Offline -VerifyOnly)
+        if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1) { throw 'Setup verification failed' }
+        $preview = $check[0] | ConvertFrom-Json
+        if (!$preview.readOnly -or $preview.saved -or $preview.current.mode -ne 'chat' -or $preview.current.autoAnalyze) {
+            throw 'Setup should report chat mode without authorizing or writing'
+        }
+        Write-Host 'PASS    offline setup can validate chat without a key, authorization or profile writes'
     }
 } finally {
     if ((Split-Path -Parent $fixture) -eq $parent -and (Split-Path -Leaf $fixture) -match '^mc-cli-[a-f0-9]{32} \u660E$') {

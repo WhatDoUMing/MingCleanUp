@@ -25,8 +25,15 @@ internal static partial class Program
         else
         {
             Children<ComboBox>(dialog).Single().SelectedIndex = Array.IndexOf(AgentBinding.Options, id);
-            Children<CheckBox>(dialog).Single().IsChecked = names;
-            Click(ByName(dialog, "同意并启用"));
+            if (id != "chat") Children<CheckBox>(dialog).Single().IsChecked = names;
+            else
+            {
+                dialog.UpdateLayout();
+                Check(!Children<CheckBox>(dialog).Any(x => x.IsVisible) &&
+                    !Children<TextBox>(dialog).Any(x => x.IsVisible) &&
+                    !ByName(dialog, "检查配置").IsVisible, "chat mode hides model settings and filename permission");
+            }
+            Click(ByName(dialog, id == "chat" ? "保存" : "同意并启用"));
         }
         await Until(() => !dialog.IsVisible && Read<AgentBinding>("binding").Agent == id);
     }
@@ -105,7 +112,7 @@ internal static partial class Program
         var unavailable = await OpenSetup();
         Children<ComboBox>(unavailable).Single().SelectedIndex = 1;
         Click(ByName(unavailable, "同意并启用"));
-        await Until(() => Children<TextBlock>(unavailable).Any(t => t.Text == "缺少模拟凭据"));
+        await Until(() => Children<TextBlock>(unavailable).Any(t => t.Text.StartsWith("缺少模拟凭据")));
         Check(alternative.Calls == 0 && Read<AgentBinding>("binding").Agent == "codex", "unavailable agent leaves previous binding intact");
         unavailable.Close();
         alternative.Available = true;

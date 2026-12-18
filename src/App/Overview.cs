@@ -255,13 +255,13 @@ public partial class MainWindow
             TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }
 
-    internal void OpenPanel(string title, UIElement content, bool wide = false, double minWidth = 480)
+    internal void OpenPanel(string title, UIElement content, bool wide = false, double minWidth = 480, double height = 590)
     {
         var dlg = new Window
         {
             Owner = this, Title = title, Icon = Icon, Background = Brush(Paper),
             FontFamily = FontFamily, FontSize = 13, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Width = Math.Min(wide ? 1440 : 720, ActualWidth - 40), Height = Math.Min(wide ? 960 : 590, ActualHeight - 40), MinWidth = minWidth, MinHeight = 350
+            Width = Math.Min(wide ? 1440 : 720, ActualWidth - 40), Height = Math.Min(wide ? 960 : height, ActualHeight - 40), MinWidth = minWidth, MinHeight = 350
         };
         var body = Rows(0, -1, 0);
         body.Put(T(title, 20, Ink, true).Space(bottom: 15));

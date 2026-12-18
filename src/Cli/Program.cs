@@ -33,8 +33,9 @@ internal static class Program
                     categories = Categories,
                     inventory = "mingcleanup inventory --root <folder> [--deep] [--names] [--summary-only]",
                     serve = "mingcleanup serve --root <folder> [--deep] [--names] (read-only MCP over stdio)",
-                    settings = new[] { "mingcleanup install --agent <id> [--model <id>] [--allow-analysis] [--include-names]",
-                        "mingcleanup agent list", "mingcleanup agent status", "mingcleanup agent use <id> [same options as install]" },
+                    handoff = "mingcleanup handoff <code> request|inspect|submit (inspect and submit read UTF-8 JSON from stdin)",
+                    settings = new[] { "mingcleanup install --agent <id|auto> [--dry-run] [--model <id>] [--allow-analysis] [--include-names]",
+                        "mingcleanup agent list", "mingcleanup agent status", "mingcleanup agent use <id> [--model <id>] [--allow-analysis] [--include-names]" },
                     agents = AgentBinding.Options,
                     permissions = "Only install and agent use write settings. --allow-analysis authorizes future desktop scans. No file changes.",
                     adviceSchema = "mingcleanup schema",
@@ -50,6 +51,8 @@ internal static class Program
                 Write(schema.RootElement);
                 return 0;
             }
+            if (args is ["handoff", var code, "request" or "inspect" or "submit"])
+                return Handoff(code, args[2], cancel.Token).GetAwaiter().GetResult();
             if (args[0] is "install" or "agent")
             {
                 var command = AgentCommand.Run(args, Workspace.DataFolder, cancel.Token).GetAwaiter().GetResult();
@@ -76,6 +79,39 @@ internal static class Program
         catch (Exception)
         {
             Write(new { error = "scan_failed", message = "Check the local path, permissions and protection settings." });
+            return 1;
+        }
+    }
+
+    static async Task<int> Handoff(string code, string operation, CancellationToken token)
+    {
+        try
+        {
+            string body = "";
+            if (operation != "request")
+            {
+                if (!Console.IsInputRedirected) throw new UsageException("Pass one UTF-8 JSON object via standard input.");
+                using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true));
+                var chunk = new char[4096];
+                var input = new StringBuilder();
+                int size;
+                while ((size = await reader.ReadAsync(chunk, token)) != 0)
+                {
+                    if (input.Length + size > ChatHandoff.MaxBytes) throw new UsageException("Input too large.");
+                    input.Append(chunk, 0, size);
+                }
+                body = input.ToString();
+                if (Encoding.UTF8.GetByteCount(body) > ChatHandoff.MaxBytes - 8) throw new UsageException("Input too large.");
+            }
+            string result = await HandoffPipe.SendAsync(code, operation, body, token);
+            using var doc = JsonDocument.Parse(result, new() { AllowDuplicateProperties = false });
+            Write(doc.RootElement);
+            return doc.RootElement.TryGetProperty("error", out _) ? 1 : 0;
+        }
+        catch (Exception e) when (!token.IsCancellationRequested &&
+            e is TimeoutException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidDataException or JsonException)
+        {
+            Write(new { error = "handoff_unavailable", message = "Keep MingCleanUp open and copy a new invitation from the current scan." });
             return 1;
         }
     }

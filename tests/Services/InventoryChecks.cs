@@ -156,6 +156,14 @@ internal static partial class Tests
         Check(scan.Items.Count == 3000 && scan.FindingsOmitted == 30 && catalog.Files == 3031 &&
             catalog.Excluded == 2 && catalog.Skipped == 1 && catalog.Groups.Sum(g => g.Count) == catalog.Count,
             "uncapped inventory beyond 3000 candidates, protected records and gaps counted separately");
+        using (var handoff = new ChatHandoff(catalog))
+        {
+            var task = JsonNode.Parse(handoff.Request())!;
+            var reply = InventoryDouble.Answer(task["inventory"]!.ToJsonString(), task["inspect"]!.ToJsonString());
+            Check(task["inspect"]!["files"]!.AsArray().Count == catalog.Groups.Count &&
+                handoff.Submit(reply.ToJsonString()) is { Complete: true, Covered: 3031, Individual: 0 },
+                "manual handoff includes all groups and examples without selecting a batch");
+        }
         var other = catalog.Page(null, 0, 1, "未分类").Single();
         Check(other.Path == unknown && !catalog.Display.ContainsKey(unknown) && catalog.Page(null, 0, 10, "kept").Count == 0 &&
             catalog.Page(null, 0, 10, "excluded").Count == 0, "uncategorized files discoverable, exclusions stay private");

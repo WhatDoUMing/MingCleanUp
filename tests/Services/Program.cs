@@ -8,6 +8,7 @@ internal static partial class Tests
     static string parent = null!, sandbox = null!;
     static int Main(string[] args)
     {
+        if (args is ["--handoff-cli", var cli]) return HandoffCli(cli).GetAwaiter().GetResult();
         if (args is ["--catalog-stress"]) return CatalogStress().GetAwaiter().GetResult();
         if (args is ["--dsh-loopback", var url]) return LiveCodex(adapter: new DshProvider(new Uri(url))).GetAwaiter().GetResult();
         if (args is ["--codex-live-large"]) return LiveCodex(true).GetAwaiter().GetResult();
