@@ -11,3 +11,7 @@ TestResults/
 artifacts/
 MingCleanUp.Data/
 *.dmp
+**/.artifacts/
+**/.fixtures/
+*_wpftmp.csproj
+*.binlog

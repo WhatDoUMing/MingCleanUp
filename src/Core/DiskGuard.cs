@@ -115,6 +115,14 @@ public static class DiskGuard
         catch { pins.Dispose(); throw; }
     }
 
+    // Caller holds pins from the volume root through the parent.
+    internal static IDisposable PinChildDirectory(string fullPath)
+    {
+        var h = Open(fullPath, AttributesOnly, 3, true);
+        try { Verify(h, true); return h; }
+        catch { h.Dispose(); throw; }
+    }
+
     static unsafe string Identity(SafeFileHandle h)
     {
         byte* buffer = stackalloc byte[24];
