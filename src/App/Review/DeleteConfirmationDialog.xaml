@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="确认永久删除" Width="435" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="#F7F6F2" Foreground="#202A27" FontFamily="Microsoft YaHei UI, Segoe UI"
+        Background="#FFFFFF" Foreground="#171B23" FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         FocusManager.FocusedElement="{Binding ElementName=CancelDeleteButton}">
     <Window.Resources>
@@ -13,10 +13,11 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
-    <Border x:Name="DeleteLayout" Background="{StaticResource ReviewBackground}" Padding="20">
+    <Border x:Name="DeleteLayout" Background="{StaticResource ReviewSurface}" Padding="20">
         <StackPanel>
             <TextBlock x:Name="DeleteHeading" FontWeight="SemiBold" FontSize="20" TextWrapping="Wrap" />
-            <Border Background="{StaticResource ReviewDangerPale}" Padding="10,8" CornerRadius="6" Margin="0,9,0,15">
+            <Border Background="{StaticResource ReviewSurfaceMuted}" BorderThickness="2,0,0,0"
+                    BorderBrush="{StaticResource ReviewDanger}" Padding="10,8" CornerRadius="6" Margin="0,9,0,15">
                 <TextBlock x:Name="DeleteWarning" Foreground="{StaticResource ReviewDangerText}"
                            FontWeight="SemiBold" TextWrapping="Wrap" />
             </Border>
