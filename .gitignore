@@ -15,3 +15,8 @@ MingCleanUp.Data/
 **/.fixtures/
 *_wpftmp.csproj
 *.binlog
+.mingcleanup-previews.json
+.mingcleanup-previews.json.*
+.MingCleanUp.Vault/
+*.mcq
+review-choice.json
