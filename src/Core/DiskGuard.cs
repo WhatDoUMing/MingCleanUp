@@ -42,7 +42,7 @@ public static partial class DiskGuard
         if (!Path.IsPathFullyQualified(path) || path.Length < 3 || path[1] != ':' ||
             !char.IsAsciiLetter(path[0]) || path.AsSpan(2).Contains(':') || path.IndexOf('\0') != -1)
             throw new IOException("只支持本机盘符下的绝对路径");
-        if (path.Contains("..\\", StringComparison.Ordinal) || path.Contains("../", StringComparison.Ordinal))
+        if (path.Split('\\', '/').Any(p => p is ".." or "."))
             throw new IOException("路径不能跨越上级目录");
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (full.Length > 3 && full.Split('\\').Skip(1).Any(p => p.EndsWith('.') || p.EndsWith(' ')))
@@ -121,6 +121,14 @@ public static partial class DiskGuard
         var h = Open(fullPath, AttributesOnly, 3, true);
         try { Verify(h, true); return h; }
         catch { h.Dispose(); throw; }
+    }
+
+    internal static string DirectoryId(string path)
+    {
+        using var h = Open(Normalize(path), AttributesOnly, 3, true);
+        Verify(h, true);
+        CheckLocation(h, path);
+        return Identity(h);
     }
 
     static unsafe string Identity(SafeFileHandle h)

@@ -6,10 +6,12 @@ namespace MingCleanUp.Services;
 
 public sealed record Pick(Finding File, Finding? Keeper = null, string? ReviewedDigest = null);
 
-public sealed record FileProof(string Path, FileStamp Stamp, string Digest)
+public sealed record FileProof(string Path, FileStamp Stamp, string Digest, string ParentId)
 {
     public static FileProof Read(string path, CancellationToken token = default)
     {
+        var parent = System.IO.Path.GetDirectoryName(DiskGuard.Normalize(path)) ?? throw new IOException("请选择文件");
+        using var pin = DiskGuard.PinDirectory(parent);
         using var file = DiskGuard.OpenRead(path);
         return Read(file, path, token);
     }
@@ -32,7 +34,8 @@ public sealed record FileProof(string Path, FileStamp Stamp, string Digest)
             }
             if (DiskGuard.Stamp(file.SafeFileHandle) != before)
                 throw new IOException("校验期间文件发生变化");
-            return new(path, before, Convert.ToHexString(sha.GetHashAndReset()));
+            return new(path, before, Convert.ToHexString(sha.GetHashAndReset()),
+                DiskGuard.DirectoryId(System.IO.Path.GetDirectoryName(path)!));
         }
         finally { ArrayPool<byte>.Shared.Return(data, clearArray: true); }
     }
@@ -40,7 +43,8 @@ public sealed record FileProof(string Path, FileStamp Stamp, string Digest)
     internal void Check(FileStream file, string path, CancellationToken token)
     {
         var proof = Read(file, path, token);
-        if (proof.Stamp != Stamp || !string.Equals(proof.Digest, Digest, StringComparison.Ordinal))
+        if (proof.Stamp != Stamp || !string.Equals(proof.Digest, Digest, StringComparison.Ordinal) ||
+            (path.Equals(Path, StringComparison.OrdinalIgnoreCase) && ParentId != proof.ParentId))
             throw new IOException($"内容、时间或文件身份已变化，保留本组并重新扫描。{System.IO.Path.GetFileName(Path)}");
     }
 }
