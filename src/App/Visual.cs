@@ -171,11 +171,11 @@ internal static class Visuals
 
     internal static (string name, string glyph, string color, string fill) Info(Category category) => category switch
     {
-        Category.Iteration => ("Agent 迭代", "\uE81E", "#785FBE", "#F3F0FF"),
+        Category.Iteration => ("工程迭代", "\uE81E", "#785FBE", "#F3F0FF"),
         Category.Personal => ("闲置资料", "\uE8E5", "#B46B09", "#FFF5E2"),
         Category.Duplicate => ("重复文件", "\uE8C8", "#396FE6", "#EDF3FF"),
         Category.Cache or Category.Residue => ("缓存与残留", "\uE74D", "#158763", "#E9F8F1"),
-        _ => ("大文件与工程", "\uE8B7", "#B5644D", "#FFF2EC")
+        _ => ("大文件", "\uE8B7", "#B5644D", "#FFF2EC")
     };
 
     internal static Border Tile(Category category, double size = 36)

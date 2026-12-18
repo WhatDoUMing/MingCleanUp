@@ -11,11 +11,11 @@ public partial class MainWindow
 {
     static string Detail(ViewId view) => view switch
     {
-        ViewId.Agent => "对照同一工程的多版预览与输出",
+        ViewId.Projects => "对照迭代文件，查看工程目录和大文件",
         ViewId.Personal => "按最后修改时间找出待整理的个人文件",
         ViewId.Duplicates => "完整核验文件内容，指定保留副本",
         ViewId.Cache => "检查应用缓存、开发中间文件和旧日志",
-        _ => "定位占用较大的文件和长期未改的工程"
+        _ => throw new ArgumentOutOfRangeException(nameof(view))
     };
 
     void Overview()
@@ -81,12 +81,15 @@ public partial class MainWindow
             if (report != null)
                 description = kind == ViewId.Duplicates && !scannedDeep ? "尚未启用内容查重" :
                     list.Count > 0 ? $"{list.Count:N0} 项    {list.Count(x => settings.Locked(x)):N0} 项只读" : "暂无符合条件的文件";
+            if (kind == ViewId.Projects && list.Count > 0)
+                description = $"{list.Count(x => x.Category == Category.Iteration):N0} 项迭代    {list.Count(x => x.IsDirectory):N0} 个工程目录    {list.Count(x => x.Category == Category.Large && !x.IsDirectory):N0} 个大文件";
             var words = Stack(T(NavLabel(kind).Title, 14, Ink, true), T(description, 12, Muted).Space(top: 4));
+            words.ToolTip = description;
             words.VerticalAlignment = VerticalAlignment.Center;
             line.Put(words, 1);
             if (report != null && list.Count > 0)
             {
-                var amount = list.Where(x => !x.IsDirectory).DistinctBy(x => x.FileId).Sum(x => x.Size);
+                var amount = kind == ViewId.Projects ? ProjectBytes(list) : list.DistinctBy(x => x.FileId).Sum(x => x.Size);
                 line.Put(Num(amount == 0 ? "查看" : Bytes(amount), 13.5, Sub).Space(8, 0, 6), 2);
             }
             line.Put(Symbol("\uE76C", 11, Muted), 3);

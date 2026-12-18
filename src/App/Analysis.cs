@@ -61,8 +61,8 @@ public partial class MainWindow
         {
             if (list.SelectedItem is not ResultLine line) return;
             Window.GetWindow(list)?.Close();
-            var view = line.File.Category == Category.Residue ? ViewId.Cache :
-                Categories.First(c => CategoryOf(c) == line.File.Category);
+            var view = ViewOf(line.File.Category);
+            projectTab = ProjectTab.All;
             query = selectedGroup = "";
             sizeFilter = 0;
             sortMode = 4;

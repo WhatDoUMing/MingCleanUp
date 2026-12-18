@@ -181,7 +181,7 @@ internal static partial class Program
             Check(Read<Dictionary<string, long>>("changes").Count > 1, "same scope history");
             Check(Read<Dictionary<string, AgentAdvice>>("advice").Count == 0, "rescan clears stale advice");
             await Idle();
-            Click("Agent 迭代");
+            Click("工程迭代");
             await Idle();
             ListBox List() => Read<ListBox>("rows");
             Dictionary<string, Pick> Selected() => Read<Dictionary<string, Pick>>("selected");
@@ -215,6 +215,15 @@ internal static partial class Program
             Check(List().Items.Count == 1 && !((MainWindow.ResultLine)List().SelectedItem).CanToggle,
                 "published version stays locked");
             Check(Children<TextBlock>(window).Any(x => x.Text == "筛选外 1 项"), "hidden selection is announced");
+            var originalChoice = Selected().Single().Value;
+            Later(() => Click("AI 单项分析"));
+            var agentDialog = await Dialog("AI 分析");
+            await Until(() => ByName(agentDialog, "发送并分析").IsEnabled);
+            Click(ByName(agentDialog, "发送并分析"));
+            await Until(() => Find("重新分析") != null);
+            Check(ReferenceEquals(Selected().Single().Value, originalChoice) && List().Items.Count == 1,
+                "AI on a filtered-out selection preserves keeper proof and manual approval");
+            query = Read<TextBox>("search");
             Read<Border>("Toast").Visibility = Visibility.Collapsed;
             await Capture("filtered");
             query.Text = "";
@@ -236,13 +245,13 @@ internal static partial class Program
             await Capture("duplicates");
             Click("缓存与残留");
             await Capture("cache");
-            Click("大文件与工程");
-            await Capture("empty");
+            Click("工程迭代");
+            await Capture("projects");
             Click("扫描设置");
             await Capture("settings");
             Click("保护清单");
             await Capture("protected");
-            Click("Agent 迭代");
+            Click("工程迭代");
             window.Width = 906;
             window.Height = 620;
             await Capture("narrow", 120);
@@ -253,6 +262,7 @@ internal static partial class Program
             await Idle();
             await PermanentWorkflow(root, project, store);
             await VerifyBatch(project);
+            await ProjectView(root, project, fakeAgent);
         }
         finally
         {

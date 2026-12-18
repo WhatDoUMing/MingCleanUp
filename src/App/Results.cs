@@ -43,6 +43,8 @@ public partial class MainWindow
         multi = selector = sorter = null;
         results = [];
         groups.Clear();
+        projects.Clear();
+        projectSize = null;
     }
 
     void CancelPreview()
@@ -76,7 +78,8 @@ public partial class MainWindow
         public Finding File => file;
         public string Name { get; } = file.Category == Category.Iteration ?
             Path.GetFileName(Path.GetDirectoryName(file.Path)) + "    " + Path.GetFileName(file.Path) : Path.GetFileName(file.Path);
-        public string Parent { get; } = Path.GetDirectoryName(file.Path) ?? file.Path;
+        public string Parent { get; } = (file.IsDirectory ? "工程目录    " : file.Category == Category.Large ? "大文件    " : "") +
+            (Path.GetDirectoryName(file.Path) ?? file.Path);
         public string Space { get; } = Bytes(file.Size);
         public string State => owner.Caption(file);
         public string Suggestion => owner.advice.TryGetValue(file.Path, out var item) ? "AI " + TierName(item.Tier) : "";
@@ -98,11 +101,11 @@ public partial class MainWindow
     {
         Synopsis.Text = page switch
         {
-            ViewId.Agent => "指定一份要保留的预览，再核对其他版本。源文件和发布件始终保留。",
+            ViewId.Projects => "按工程对照多版预览。工程目录和大文件只供查看，源文件与发布件始终保留。",
             ViewId.Duplicates => "完整内容一致的文件按组展示。每组需指定一份保留件。",
             ViewId.Personal => "仅根据修改日期筛选。打开原件核对后，可以逐件加入清单。",
             ViewId.Cache => "请先退出对应软件。查看用途和重建成本后再选择。",
-            _ => "点击文件查看占用和位置。大文件与旧工程仅供定位。"
+            _ => throw new ArgumentOutOfRangeException(nameof(page))
         };
         results = ItemsFor(page).ToArray();
         if (results.Length == 0)
@@ -125,9 +128,11 @@ public partial class MainWindow
         }
         groups = results.Where(x => x.Group.Length > 0).GroupBy(x => x.Group)
             .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Path, ByVersion).ToArray());
-        if (!groups.ContainsKey(selectedGroup)) selectedGroup = "";
+        if (page == ViewId.Projects) IndexProjects();
+        if (!groups.ContainsKey(selectedGroup) && !HasProjectFilter()) selectedGroup = "";
 
-        var layout = Rows(0, -1);
+        var layout = Rows(0, 0, -1);
+        if (page == ViewId.Projects) layout.Put(ProjectTabs());
         var filter = Cols(-1, 0, 0);
         var field = Cols(29, -1, 30);
         field.Put(Symbol("\uE721", 15, Muted));
@@ -151,21 +156,21 @@ public partial class MainWindow
         search.GotKeyboardFocus += (_, _) => searchBox.BorderBrush = Brush("#AAC4F6");
         search.LostKeyboardFocus += (_, _) => searchBox.BorderBrush = Brush(Edge);
         filter.Put(searchBox);
-        if (page is ViewId.Agent or ViewId.Duplicates)
+        if (page is ViewId.Projects or ViewId.Duplicates)
         {
             selector = filter.Put(Button("筛选组", GroupPicker, "Action", "\uE71C").Space(10), 1);
             selector.MaxWidth = 208;
             selector.Height = 40;
             UpdateGroupLabel();
         }
-        if (page is ViewId.Personal or ViewId.Large or ViewId.Cache)
+        if (page is ViewId.Personal or ViewId.Cache)
         {
             selector = filter.Put(Button(SizeLabel(sizeFilter), SizePicker, "Action", "\uE71C").Space(10), 1);
             selector.Height = 40;
         }
         sorter = filter.Put(Button(SortTitles[sortMode], SortPicker, "Action", "\uE8CB").Space(10), 2);
         sorter.Height = 40;
-        layout.Put(filter.Space(bottom: 15));
+        layout.Put(filter.Space(bottom: 15), 0, 1);
 
         var columns = Cols(-1.52, 15, -1);
         columns.ColumnDefinitions[2].MinWidth = 320;
@@ -197,14 +202,14 @@ public partial class MainWindow
         columns.Put(Box(table, Paper, 14, line: true));
         inspector = Scroll(Stack());
         columns.Put(Box(inspector.Space(0, 3, 0, 5), Paper, 14, line: true), 2);
-        layout.Put(columns, 0, 1);
+        layout.Put(columns, 0, 2);
         Body.Children.Add(layout);
         FilterResults();
     }
 
     void SizePicker()
     {
-        var menu = new ContextMenu { PlacementTarget = selector, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var menu = new ContextMenu { PlacementTarget = projectSize ?? selector, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         for (int i = 0; i < Sizes.Length; i++)
         {
             var index = i;
@@ -230,6 +235,7 @@ public partial class MainWindow
 
     string GroupName(string key)
     {
+        if (key.StartsWith(ProjectPrefix, StringComparison.Ordinal)) return ProjectTitle(key[ProjectPrefix.Length..]);
         var g = groups[key];
         if (page == ViewId.Duplicates) return $"{Path.GetFileName(g[0].Path)}    {g.Length} 份相同内容";
         var project = Path.GetFileName(g[0].Project);
@@ -240,14 +246,14 @@ public partial class MainWindow
     void UpdateGroupLabel()
     {
         if (selector == null) return;
-        string label = selectedGroup.Length == 0 ? $"全部{(page == ViewId.Agent ? "工程" : "分组")}    {groups.Count:N0}"
-            : GroupName(selectedGroup);
+        string label = selectedGroup.Length > 0 ? GroupName(selectedGroup) :
+            page == ViewId.Projects ? AllProjectsLabel() : $"全部分组    {groups.Count:N0}";
         var bar = Cols(22, -1, 17);
         bar.Put(Symbol("\uE71C", 14));
         bar.Put(T(label).Space(5, 0, 9), 1);
         bar.Put(Symbol("\uE70D", 10), 2);
         selector.Content = bar;
-        selector.ToolTip = label;
+        selector.ToolTip = HasProjectFilter() && selectedGroup.Length > ProjectPrefix.Length ? selectedGroup[ProjectPrefix.Length..] : label;
         AutomationProperties.SetName(selector, label);
     }
 
@@ -259,19 +265,33 @@ public partial class MainWindow
         {
             var option = new MenuItem { Header = T(label), IsChecked = selectedGroup == key,
                 Padding = new Thickness(9, 7, 12, 7), ToolTip = detail };
-            option.Click += (_, _) => { selectedGroup = key; UpdateGroupLabel(); FilterResults(); };
+            option.Click += (_, _) =>
+            {
+                selectedGroup = key;
+                if (page == ViewId.Projects)
+                {
+                    if (!results.Any(f => InScope(f) && MatchesTab(f, projectTab))) projectTab = ProjectTab.All;
+                    Navigate(page, false);
+                }
+                else { UpdateGroupLabel(); FilterResults(); }
+            };
             menu.Items.Add(option);
         }
         Option("", "显示全部");
-        foreach (var (key, group) in groups.OrderByDescending(g => g.Value.Sum(x => x.Size)))
-            Option(key, GroupName(key), group[0].Path);
+        if (page == ViewId.Projects) ProjectOptions(Option);
+        else
+        {
+            foreach (var (key, group) in groups.OrderByDescending(g => g.Value.Sum(x => x.Size)))
+                Option(key, GroupName(key), group[0].Path);
+        }
         menu.IsOpen = true;
     }
 
     void FilterResults()
     {
         if (rows == null) return;
-        var items = results.Where(f => f.Size >= Sizes[sizeFilter] && (selectedGroup.Length == 0 || f.Group == selectedGroup)
+        var items = results.Where(f => f.Size >= Sizes[sizeFilter] && InScope(f) &&
+            (page != ViewId.Projects || MatchesTab(f, projectTab))
             && (query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || f.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || f.Reason.Contains(query, StringComparison.OrdinalIgnoreCase)));
         items = sortMode switch
@@ -280,7 +300,10 @@ public partial class MainWindow
             2 => items.OrderByDescending(x => x.ModifiedUtc),
             3 => items.OrderBy(x => x.ModifiedUtc),
             4 => items.OrderBy(f => advice.TryGetValue(f.Path, out var item) ? (int)item.Tier : 3).ThenByDescending(f => f.Size),
-            _ when page == ViewId.Agent => items.OrderBy(f => f.Group, ByVersion).ThenBy(f => f.Path, ByVersion),
+            _ when page == ViewId.Projects && projectTab is ProjectTab.All or ProjectTab.Iterations =>
+                items.OrderBy(f => f.Project.Length == 0).ThenBy(f => f.Project, ByVersion)
+                    .ThenBy(f => f.IsDirectory ? 0 : f.Category == Category.Iteration ? 1 : 2)
+                    .ThenBy(f => f.Group, ByVersion).ThenBy(f => f.Path, ByVersion),
             _ when page == ViewId.Duplicates => items.OrderByDescending(x => x.Size).ThenBy(x => x.Group),
             _ => items.OrderByDescending(x => x.Size)
         };
@@ -364,7 +387,7 @@ public partial class MainWindow
         tally.Text = $"显示 {visible.Count:N0} / {results.Length:N0} 项";
         if (advice.Count > 0 && visible.Count(advice.ContainsKey) is > 0 and var reviewed)
             tally.Text += $"    AI {reviewed:N0} 项";
-        if (page != ViewId.Agent) return;
+        if (page != ViewId.Projects) return;
         var count = BatchCandidates().Length;
         multi.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
         multi.Content = $"选中本组可重建项 ({count})";

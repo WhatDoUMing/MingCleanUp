@@ -6,9 +6,10 @@ $project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $cli = Join-Path $project "src\Cli\bin\$Configuration\net10.0-windows\MingCleanUp.Cli.dll"
 $parent = if ($env:MINGCLEANUP_SAMPLE_PARENT) { $env:MINGCLEANUP_SAMPLE_PARENT } else { Split-Path -Parent $project }
 $parent = (Resolve-Path -LiteralPath $parent).Path
-$fixture = Join-Path $parent ("mc-cli-" + [guid]::NewGuid().ToString("N"))
+$fixture = Join-Path $parent ("mc-cli-" + [guid]::NewGuid().ToString("N") + " " + [char]0x660E)
 $bytecode = Join-Path $fixture '__pycache__'
 $backup = Join-Path $fixture 'private.bak'
+$large = Join-Path $fixture 'sample folder.iso'
 $cache = Join-Path $bytecode 'sample.cpython-312.pyc'
 if (Test-Path -LiteralPath $fixture) { throw 'Fixture exists' }
 
@@ -54,9 +55,20 @@ try {
         (Get-ChildItem -LiteralPath $fixture -Recurse -File -Force).Count -ne 2 -or
         [IO.File]::ReadAllText($cache) -ne 'synthetic-cache-only') { throw 'Sample changed' }
     Write-Host 'PASS    CLI refuses unsupported operations and protected scopes, fixtures unchanged'
+    $stream = [IO.File]::Create($large)
+    try { $stream.SetLength(2 * 1048576) } finally { $stream.Dispose() }
+    $merged = Invoke-AnalysisCli @('scan', '--root', $fixture, '--category', 'projects', '--large-mib', '1')
+    if ($merged.matched -ne 1 -or $merged.items[0].category -ne 'Large') { throw 'Project view did not include large files' }
+    if ($Configuration -eq 'Release') {
+        $out = @(& (Join-Path $project 'mingcleanup.cmd') scan --root "$fixture" --category projects --large-mib 1 2>&1)
+        if ($LASTEXITCODE -ne 0 -or $out.Count -ne 1 -or ($out[0] | ConvertFrom-Json).matched -ne 1) {
+            throw 'Command launcher output is not clean JSON'
+        }
+        Write-Host 'PASS    command launcher returns just JSON to external agents'
+    }
 } finally {
-    if ((Split-Path -Parent $fixture) -eq $parent -and (Split-Path -Leaf $fixture) -match '^mc-cli-[a-f0-9]{32}$') {
-        foreach ($item in @($cache, $backup)) {
+    if ((Split-Path -Parent $fixture) -eq $parent -and (Split-Path -Leaf $fixture) -match '^mc-cli-[a-f0-9]{32} \u660E$') {
+        foreach ($item in @($cache, $backup, $large)) {
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
         foreach ($dir in @($bytecode, $fixture)) {

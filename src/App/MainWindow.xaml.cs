@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     DateTime finished;
     double elapsed;
     string statusLine = "";
-    static readonly ViewId[] Categories = [ViewId.Agent, ViewId.Personal, ViewId.Duplicates, ViewId.Cache, ViewId.Large];
+    static readonly ViewId[] Categories = [ViewId.Projects, ViewId.Personal, ViewId.Duplicates, ViewId.Cache];
 
     internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null,
         Func<string, IAnalysisProvider>? analysisFactory = null)
@@ -120,20 +120,26 @@ public partial class MainWindow : Window
 
     static Category CategoryOf(ViewId view) => view switch
     {
-        ViewId.Agent => Category.Iteration,
+        ViewId.Projects => Category.Iteration,
         ViewId.Personal => Category.Personal,
         ViewId.Duplicates => Category.Duplicate,
         ViewId.Cache => Category.Cache,
-        _ => Category.Large
+        _ => throw new ArgumentOutOfRangeException(nameof(view))
     };
-    static bool IsCategory(ViewId view) => view >= ViewId.Agent && view <= ViewId.Large;
-    IEnumerable<Finding> ItemsFor(ViewId view)
+
+    static ViewId ViewOf(Category category) => category switch
     {
-        var kind = CategoryOf(view);
-        return report?.Items.Where(x => x.Category == kind ||
-                (view == ViewId.Personal && x.IsPersonal && x.Eligibility == Eligibility.Manual) ||
-                (view == ViewId.Cache && x.Category == Category.Residue)) ?? [];
-    }
+        Category.Iteration or Category.Large => ViewId.Projects,
+        Category.Personal => ViewId.Personal,
+        Category.Duplicate => ViewId.Duplicates,
+        Category.Cache or Category.Residue => ViewId.Cache,
+        _ => throw new ArgumentOutOfRangeException(nameof(category))
+    };
+
+    static bool IsCategory(ViewId view) => Categories.Contains(view);
+
+    IEnumerable<Finding> ItemsFor(ViewId view) => report?.Items.Where(x =>
+        ViewOf(x.Category) == view || view == ViewId.Personal && x.IsPersonal && x.Eligibility == Eligibility.Manual) ?? [];
 
     static (string Title, string Icon) NavLabel(ViewId view) => view switch
     {
@@ -201,7 +207,7 @@ public partial class MainWindow : Window
         navigating = true;
         try
         {
-            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; }
+            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; projectTab = ProjectTab.All; }
             search = null;
             scopeButton = null;
             ClearInspection();
@@ -335,6 +341,8 @@ public partial class MainWindow : Window
             InvalidateReport();
             query = selectedGroup = "";
             focusPath = null;
+            projectTab = ProjectTab.All;
+            sizeFilter = 0;
             scannedDeep = options.Deep;
             report = next;
             changes = delta;

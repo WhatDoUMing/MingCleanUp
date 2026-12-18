@@ -88,7 +88,7 @@ internal static partial class Program
         Click(ByName(list, "查看文件详情"));
         await Until(() => Read<ListBox?>("rows") != null && Find("重新分析") != null);
         Check(Children<TextBlock>(window).Any(t => t.Text == "Codex 建议"), "summary opens the right file with provenance");
-        Click("Agent 迭代");
+        Click("工程迭代");
         var query = Read<TextBox>("search");
         query.Text = "v7";
         await Idle();

@@ -32,7 +32,7 @@ Agent 需要能在这台 Windows 电脑上启动本地进程并读取标准输�
 
 ```powershell
 .\mingcleanup.cmd help
-.\mingcleanup.cmd scan --root "D:\示例工程" --category iteration --limit 8
+.\mingcleanup.cmd scan --root "D:\示例工程" --category projects --limit 8
 .\mingcleanup.cmd scan --root "D:\示例工程" --deep --category duplicate --limit 24
 .\mingcleanup.cmd schema
 ```
@@ -47,7 +47,7 @@ dotnet .\src\Cli\bin\Release\net10.0-windows\MingCleanUp.Cli.dll scan --root "D:
 | 参数 | 作用 |
 | --- | --- |
 | `--root` | 必填。固定磁盘上的绝对目录。遵守桌面版保存的保护清单和程序目录排除规则 |
-| `--category` | 可选。支持 `iteration`、`personal`、`duplicate`、`cache`、`residue`、`large` |
+| `--category` | `projects` 对应桌面版「工程迭代」，合并迭代文件、工程目录和大文件。也可单选 `iteration`、`personal`、`duplicate`、`cache`、`residue`、`large` |
 | `--limit`、`--offset` | 默认取前 24 项，最多 80 项。用输出中的 `nextOffset` 继续，缺少该字段表示本次结果已到末尾 |
 | `--idle-days`、`--large-mib` | 临时覆盖桌面版的筛选阈值。原始默认值为 180 天、256 MiB |
 | `--deep` | 显式启用内容查重及可信生成记录核验。会在本机读取候选内容和相关重建输入，输出不含内容 |

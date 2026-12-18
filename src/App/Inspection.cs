@@ -25,7 +25,7 @@ public partial class MainWindow
         bool locked = settings.Locked(file), kept = IsKept(file), picked = selected.ContainsKey(file.Path);
         var keeper = keepers.GetValueOrDefault(file.Group);
         var heading = Cols(-1, 0);
-        heading.Put(T("文件详情", 15.5, Ink, true));
+        heading.Put(T(file.IsDirectory ? "工程目录" : "文件详情", 15.5, Ink, true));
         heading.Put(locked ? Tag(Caption(file), Sub, "#F2F4F7") :
             picked || kept ? Tag(Caption(file)) : Tag(Caption(file), Blue, Sky), 1);
         Add(heading);
@@ -47,6 +47,16 @@ public partial class MainWindow
         {
             Add(AdviceDetails(suggestion));
             Add(Divider().Space(0, 13, 0, 13));
+        }
+        if (file.IsDirectory && projects.TryGetValue(file.Path, out var members))
+        {
+            int count = members.Count(x => x.Category == Category.Iteration);
+            Add(T($"迭代文件 {count:N0} 项    大文件 {members.Count(x => !x.IsDirectory && x.Category == Category.Large):N0} 项", 13, Ink, true).Space(bottom: 8));
+            if (count > 0)
+                Add(Button("查看本工程迭代", () => OpenProject(file.Path, ProjectTab.Iterations), "Solid").Space(bottom: 8));
+            if (members.Any(x => !x.IsDirectory && x.Category == Category.Large))
+                Add(Button("查看本工程大文件", () => OpenProject(file.Path, ProjectTab.LargeFiles)).Space(bottom: 8));
+            Add(T("目录大小包含已扫描的子文件。工程目录仅供定位，不会加入清理清单。", 12.5, Sub, wrap: true));
         }
         if (file.NeedsKeeper && !open)
         {
@@ -70,7 +80,8 @@ public partial class MainWindow
                     query = "";
                     sizeFilter = 0;
                     focusPath = file.Path;
-                    Navigate(file.Category == Category.Duplicate ? ViewId.Duplicates : ViewId.Agent, false);
+                    projectTab = ProjectTab.Iterations;
+                    Navigate(ViewOf(file.Category), false);
                 }).Space(bottom: 9));
             }
             else if (CanKeep(file) && !kept)
@@ -109,7 +120,7 @@ public partial class MainWindow
         Add(T(file.Label, 13, Ink, true, true));
         Add(T(file.Reason, 12.5, Sub, wrap: true).Space(top: 6));
         if (file.Evidence.Length > 0) Add(T(file.Evidence, 12.5, Sub, wrap: true).Space(top: 6));
-        if (file.Project.Length > 0)
+        if (!file.IsDirectory && file.Project.Length > 0)
             Add(T("所属工程    " + file.Project, 12, Sub, wrap: true).Space(top: 11));
         if (file.Inputs.Count > 0)
             Add(T("重建输入\n" + string.Join("\n", file.Inputs), 12, Sub, wrap: true).Space(top: 11));

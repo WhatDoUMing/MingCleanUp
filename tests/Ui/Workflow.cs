@@ -78,7 +78,7 @@ internal static partial class Program
         settings.Deep = true;
         await window.Scan();
         await Idle();
-        Click("Agent 迭代");
+        Click("工程迭代");
         var list = Read<ListBox>("rows");
         list.SelectedItem = list.Items.Cast<MainWindow.ResultLine>().Single(x => x.File.Path.Contains("v12\\"));
         window.UpdateLayout();
