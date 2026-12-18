@@ -1,3 +1,3 @@
 namespace MingCleanUp;
 
-internal enum ViewId { Home, Projects, Personal, Duplicates, Cache, Vault, Protected, Settings }
+internal enum ViewId { Home, Projects, Software, Personal, Duplicates, Cache, Vault, Protected, Settings }

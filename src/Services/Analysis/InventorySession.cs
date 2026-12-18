@@ -171,6 +171,7 @@ public sealed class InventorySession
         groups 模式可在同一个 items 里为已 inspect 的特殊 F 编号追加个别建议，count=1。禁止将抽查个例推断为整个分组的证据。避免漏项、重复或另造分组。
         每个 tier 不得越过所属组 limit。keep 仅允许 keep。review 仅允许 review 或 keep。rebuild 允许 rebuild、review 或 keep。
         keep 表示建议保留，说明用途和丢失风险。review 表示需本人核对。rebuild 仅用于本地已识别的可重建缓存。Other 为未命中本地规则的文件，发现可能多余的副本、旧稿、安装残留等要给出具体核对方法。
+        Software 表示应用或游戏目录及其程序文件，必须保留。软件的缓存和日志单独分析，不能将程序体积视为可释放空间。
         formats 为全组的格式和数量，其他表示格式已隐藏。withHigherVersion 和 withNewerPreview 分别统计存在更高编号、存在修改时间更晚预览的组内文件数，二者可能不一致。peers 是本文件在同一版本系列或重复组内的其他条目数。
         older 是达到 idleDays 未修改天数的数量。version 只是目录编号，日期或编号不证明旧版已失效。alias 表示同一文件的硬链接别名。目录包含子文件，体积不可相加。保留源文件、备份及个人资料。信息不足时指出还需核实什么。
         中文回答，每项 title 16 字以内写用途，reason 65 字内写依据和风险，check 45 字内写核对步骤。不得建议直接删除、解除保护，不生成链接、命令、Markdown，不复述任何文件名或路径。

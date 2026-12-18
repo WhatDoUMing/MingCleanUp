@@ -32,7 +32,7 @@ internal static partial class Program
             folders.Any(f => f.Path == project && f.Label == "大型工程"), "old and large folders retained in project view");
         Check(MainWindow.ProjectBytes(combined) == folders.Sum(f => f.Size) + new FileInfo(external).Length,
             "combined project total counts project children only once");
-        Check(Read<Dictionary<ViewId, Button>>("nav").Count == 8 &&
+        Check(Read<Dictionary<ViewId, Button>>("nav").Count == 9 &&
             Read<Dictionary<ViewId, TextBlock>>("badges")[ViewId.Projects].Text == combined.Length.ToString(),
             "single project entry in navigation with correct count");
         await Capture("projects-overview");

@@ -101,7 +101,7 @@ public partial class MainWindow
         Tools.Children.Add(Button("保存设置", Apply, "Solid", "\uE74E"));
         var list = Stack(GroupBox("分析范围",
             Setting("闲置资料", "按最后修改日期筛选，不推断实际使用频率。", H(idle, T("天", 13).Space(9))),
-            Setting("大文件起点", "用于筛选大型文件和工程。", H(size, T("MiB", 13).Space(9))),
+            Setting("大文件起点", "用于筛选大型文件和工程。软件本体单独统计。", H(size, T("MiB", 13).Space(9))),
             Setting("核对重复文件和生成记录", "额外读取候选文件内容。只有内容完整核验一致才认定为重复。", deep)),
             GroupBox("自动分析", agentRow),
             GroupBox("处置偏好",
@@ -176,7 +176,7 @@ public partial class MainWindow
         if (rows.Count == 0) rows.Add(T("尚未添加。也可以在结果中把单个文件标为保留件。", 13, Sub, wrap: true).Space(0,12,0,18));
         var info = Stack(GroupBox($"手动保护    {rows.Count(x => x is Grid)}", rows.ToArray()),
             GroupBox("内置保护",
-            Setting("原始工程与备份", "已识别的源码、发布件、存档及受保护的数据位置只供查看。", Tag("始终保护")),
+            Setting("工程、软件与备份", "源码、发布件、软件本体、存档及受保护的数据位置只供查看。", Tag("始终保护")),
             Setting("系统与关联文件", "不跟随目录联接，不处理多硬链接、附加数据流或无法核实的文件。", Tag("始终保护")),
             Setting("运行数据", "本程序、隔离区及本地记录都不进入候选清单。", Tag("始终保护"))));
         Body.Children.Add(Scroll(info));

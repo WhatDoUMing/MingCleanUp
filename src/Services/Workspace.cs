@@ -45,7 +45,7 @@ public sealed class Workspace
         return store?.Read<Workspace>("app", "options") ?? new Workspace();
     }
 
-    public bool Locked(Finding file) => file.Eligibility == Eligibility.Locked ||
+    public bool Locked(Finding file) => file.IsDirectory || file.Category == Category.Software || file.Eligibility == Eligibility.Locked ||
         Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase) || Protection.IsBlocked(file.Path, Protected);
 
     public void Save(LocalStore store) => store.Save("app", "options", this);

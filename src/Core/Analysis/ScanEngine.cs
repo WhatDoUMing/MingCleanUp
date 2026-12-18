@@ -160,7 +160,7 @@ public sealed class ScanEngine
             {
                 var name = Path.GetFileName(path);
                 var signals = default(FolderSignals);
-                if (name.Length != 0 && !context.Restricted && !context.ProtectedContent)
+                if (name.Length != 0 && !context.HardRestricted && context.Installation == null && !context.ProtectedContent)
                 {
                     try
                     {
@@ -170,7 +170,7 @@ public sealed class ScanEngine
                             token.ThrowIfCancellationRequested();
                             var match = Directory.EnumerateFileSystemEntries(path, marker, EnumerateOptions).FirstOrDefault();
                             if (match is not null)
-                                signals.Observe(Path.GetFileName(match), marker == "steamapps");
+                                signals.Observe(Path.GetFileName(match), marker is "steamapps" or ".egstore" or "src" or "resources" or "runtime" or "locales" or "Content" or "Binaries");
                         }
                     }
                     catch (Exception e) when (IsReadError(e))
@@ -201,8 +201,8 @@ public sealed class ScanEngine
                 List<DirectoryEntry>? cache = null;
                 var name = Path.GetFileName(path);
                 var scope = Enter(path, name, default, inherited);
-                if (name.Length != 0 && (!scope.Restricted || !scope.HardRestricted && name.Equals("Steam", StringComparison.OrdinalIgnoreCase))
-                    && !scope.ProtectedContent)
+                if (name.Length != 0 && !scope.HardRestricted && !scope.ProtectedContent
+                    && inherited.Installation == null && scope.Area == InstallArea.Program)
                 {
                     var signals = new FolderSignals();
                     cache = [];
@@ -266,11 +266,19 @@ public sealed class ScanEngine
                 frame.LatestWrite = stamp.ModifiedUtc;
 
             var result = Classify(path, entry.Name, stamp, entry.Attributes, frame.Scope, idleBefore, options.LargeBytes);
+            bool installed = result == null && frame.Scope.Installation != null && frame.Scope.Area == InstallArea.Program
+                && !InstallRules.IsPrivateFile(Path.GetExtension(entry.Name));
+            if (installed && added)
+            {
+                frame.ProgramBytes += stamp.Size;
+                frame.ProgramFiles++;
+                if (stamp.ModifiedUtc > frame.ProgramWrite) frame.ProgramWrite = stamp.ModifiedUtc;
+            }
             if (inventory != null)
             {
                 if (frame.Scope.HardRestricted) inventory.Exclude();
                 else inventory.Observe(path, stamp.Size, stamp.ModifiedUtc, frame.Scope.Project, result, !added,
-                    frame.Scope.ProtectedContent || frame.Scope.Restricted || !IsOrdinary(entry.Attributes, stamp));
+                    frame.Scope.ProtectedContent || frame.Scope.Restricted || !IsOrdinary(entry.Attributes, stamp), installed);
             }
             if (result is not null)
                 AddFinding(result);
@@ -294,8 +302,33 @@ public sealed class ScanEngine
             {
                 parent.Files += frame.Files;
                 parent.Bytes += frame.Bytes;
+                if (frame.Scope.Installation != null && frame.Scope.Installation == parent.Scope.Installation)
+                {
+                    parent.ProgramBytes += frame.ProgramBytes;
+                    parent.ProgramFiles += frame.ProgramFiles;
+                    if (frame.ProgramWrite > parent.ProgramWrite) parent.ProgramWrite = frame.ProgramWrite;
+                }
                 if (frame.LatestWrite > parent.LatestWrite)
                     parent.LatestWrite = frame.LatestWrite;
+            }
+            if (frame.Scope.Installation is { } install && frame.ProgramFiles > 0
+                && (frame.Depth == 0 || frame.Path == install.Root))
+            {
+                var directory = new Finding
+                {
+                    Path = frame.Path,
+                    Category = Category.Software,
+                    Eligibility = Eligibility.Locked,
+                    Label = install.Game ? "游戏目录" : "应用目录",
+                    Reason = install.Basis + (frame.Path == install.Root ? "" : "本次仅扫描了安装目录的一部分。"),
+                    Evidence = $"统计已扫描的 {frame.ProgramFiles:N0} 个程序文件，已扣除识别出的缓存、日志和用户数据。",
+                    Size = frame.ProgramBytes,
+                    ModifiedUtc = frame.ProgramWrite,
+                    IsDirectory = true,
+                    IsGame = install.Game
+                };
+                inventory?.Observe(directory.Path, directory.Size, directory.ModifiedUtc, "", directory, false, true);
+                AddFinding(directory);
             }
             if (!frame.Scope.Restricted && frame.Scope.Project == frame.Path && frame.Files > 0
                 && (frame.LatestWrite <= idleBefore || frame.Bytes >= options.LargeBytes))
@@ -421,7 +454,9 @@ public sealed class ScanEngine
 
     private static readonly string[] AncestorMarkers = [".git", ".hg", ".svn", "package.json", "pyproject.toml", "go.mod",
         "Cargo.toml", "project.godot", "CMakeLists.txt", "pom.xml", "build.gradle*", "*.csproj", "*.sln", "*.slnx",
-        "*.uproject", "uninstall.exe", "unins0*.exe", "steam.exe", "steamapps"];
+        "*.uproject", "src", "uninstall.exe", "unins0*.exe", "steam.exe", "steamapps", "*.exe", "*.dll",
+        "*.runtimeconfig.json", "locales", "resources", "runtime", "UnityPlayer.dll", "steam_api*.dll",
+        ".egstore", "MicrosoftGame.config", "Content", "Binaries", "*.pak", "*.pck", "*.ucas", "*.utoc"];
 
     private static readonly EnumerationOptions EnumerateOptions = new()
     {
@@ -445,6 +480,9 @@ public sealed class ScanEngine
         internal IEnumerator<DirectoryEntry> Entries { get; } = entries;
         internal long Bytes { get; set; }
         internal long Files { get; set; }
+        internal long ProgramBytes { get; set; }
+        internal long ProgramFiles { get; set; }
+        internal DateTime ProgramWrite { get; set; }
         internal DateTime LatestWrite { get; set; }
 
         public void Dispose()

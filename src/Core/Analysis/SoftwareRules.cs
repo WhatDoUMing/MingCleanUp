@@ -40,7 +40,7 @@ internal static class SoftwareRules
             return null;
         var directory = Path.GetDirectoryName(path) ?? "";
         var leaf = Path.GetFileName(directory);
-        if (software == SoftwareKind.Steam && Same(leaf, "logs")
+        if (software == SoftwareKind.Steam && Same(leaf, "logs") && !HasSegment(directory, "steamapps")
             && (name.EndsWith("_log.previous.txt", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("_logs.previous.txt", StringComparison.OrdinalIgnoreCase)))
         {

@@ -26,12 +26,14 @@ public partial class MainWindow
         bool locked = settings.Locked(file), kept = IsKept(file), picked = selected.ContainsKey(file.Path);
         var keeper = keepers.GetValueOrDefault(file.Group);
         var heading = Cols(-1, 0);
-        heading.Put(T(file.IsDirectory ? "工程目录" : "文件详情", 15.5, Ink, true));
+        heading.Put(T(file.Category == Category.Software ? "软件详情" : file.IsDirectory ? "工程目录" : "文件详情", 15.5, Ink, true));
         heading.Put(locked ? Tag(Caption(file), Sub, "#F2F4F7") :
             picked || kept ? Tag(Caption(file)) : Tag(Caption(file), Blue, Sky), 1);
         Add(heading);
         Add(T(Path.GetFileName(file.Path), 16, Ink, true, true).Space(top: 14));
-        Add(T($"{Bytes(file.Size)}    {file.ModifiedUtc.ToLocalTime():yyyy-MM-dd HH:mm}", 12, Sub).Space(top: 5));
+        string modified = file.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        Add(T(file.Category == Category.Software ? $"本体 {Bytes(file.Size)}    最近修改 {modified}" :
+            $"{Bytes(file.Size)}    {modified}", 12, Sub, wrap: true).Space(top: 5));
         var path = T(file.Path, 12.5, Sub, wrap: true).Space(top: 8);
         path.ToolTip = file.Path;
         Add(path);
@@ -41,19 +43,39 @@ public partial class MainWindow
             links.Children.Add(Button("始终保留", () => Protect(file.Path, true), "Quiet", "\uE72E"));
         Add(links);
         Add(Divider().Space(0, 2, 0, 13));
+        if (file.Category == Category.Software)
+        {
+            Add(T(file.Reason, 13, Ink, true, true).Space(bottom: 6));
+            Add(T(file.Evidence, 12.5, Sub, wrap: true).Space(bottom: 6));
+            Add(T(file.IsGame ? "需要卸载时，请使用游戏平台或系统的应用管理。" : "需要卸载时，请使用软件自带的卸载程序或系统的应用管理。",
+                12.5, Sub, wrap: true).Space(bottom: 9));
+            string prefix = file.Path + Path.DirectorySeparatorChar;
+            var caches = ItemsFor(ViewId.Cache).Where(x => x.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (caches.Length > 0)
+                Add(Button($"查看缓存与残留    {caches.Length:N0} 项    {Bytes(caches.DistinctBy(x => x.FileId).Sum(x => x.Size))}", () =>
+                {
+                    query = prefix;
+                    selectedGroup = "";
+                    sizeFilter = sortMode = 0;
+                    focusPath = null;
+                    Navigate(ViewId.Cache, false);
+                }).Space(bottom: 8));
+        }
         if (!open && advice.TryGetValue(file.Path, out var suggestion))
         {
+            if (file.Category == Category.Software) Add(Divider().Space(0, 5, 0, 12));
             Add(AdviceDetails(suggestion));
             Add(Divider().Space(0, 13, 0, 13));
         }
+        if (file.Category == Category.Software) return;
         if (file.IsDirectory && projects.TryGetValue(file.Path, out var members))
         {
             int count = members.Count(x => x.Category == Category.Iteration);
             Add(T($"迭代文件 {count:N0} 项    大文件 {members.Count(x => !x.IsDirectory && x.Category == Category.Large):N0} 项", 13, Ink, true).Space(bottom: 8));
             if (count > 0)
-                Add(Button("查看本工程迭代", () => OpenProject(file.Path, ProjectTab.Iterations), "Solid").Space(bottom: 8));
+                Add(Button("查看本工程迭代", () => OpenProject(file.Path, ResultTab.Iterations), "Solid").Space(bottom: 8));
             if (members.Any(x => !x.IsDirectory && x.Category == Category.Large))
-                Add(Button("查看本工程大文件", () => OpenProject(file.Path, ProjectTab.LargeFiles)).Space(bottom: 8));
+                Add(Button("查看本工程大文件", () => OpenProject(file.Path, ResultTab.LargeFiles)).Space(bottom: 8));
             Add(T("目录大小包含已扫描的子文件。工程目录仅供定位，不会加入清理清单。", 12.5, Sub, wrap: true));
         }
         if (file.NeedsKeeper && !open)
@@ -78,7 +100,7 @@ public partial class MainWindow
                     query = "";
                     sizeFilter = 0;
                     focusPath = file.Path;
-                    projectTab = ProjectTab.Iterations;
+                    resultTab = ResultTab.Iterations;
                     Navigate(ViewOf(file.Category), false);
                 }).Space(bottom: 9));
             }

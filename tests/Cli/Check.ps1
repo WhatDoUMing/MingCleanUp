@@ -12,6 +12,12 @@ $backup = Join-Path $fixture 'private.bak'
 $unknown = Join-Path $fixture 'private.unknown'
 $large = Join-Path $fixture 'sample folder.iso'
 $cache = Join-Path $bytecode 'sample.cpython-312.pyc'
+$steamApps = Join-Path $fixture 'steamapps'
+$common = Join-Path $steamApps 'common'
+$game = Join-Path $common 'Game Sample'
+$gameCache = Join-Path $game 'GPUCache'
+$asset = Join-Path $game 'world.pak'
+$render = Join-Path $gameCache 'cache.bin'
 if (Test-Path -LiteralPath $fixture) { throw 'Fixture exists' }
 
 function Invoke-AnalysisCli([string[]]$Arguments, [int]$ExitCode = 0) {
@@ -87,6 +93,19 @@ try {
     try { $stream.SetLength(2 * 1048576) } finally { $stream.Dispose() }
     $merged = Invoke-AnalysisCli @('scan', '--root', $fixture, '--category', 'projects', '--large-mib', '1')
     if ($merged.matched -ne 1 -or $merged.items[0].category -ne 'Large') { throw 'Project view did not include large files' }
+    [void][IO.Directory]::CreateDirectory($gameCache)
+    $stream = [IO.File]::Create($asset)
+    try { $stream.SetLength(3 * 1048576) } finally { $stream.Dispose() }
+    [IO.File]::WriteAllText($render, 'cache')
+    $software = Invoke-AnalysisCli @('scan', '--root', $fixture, '--category', 'software', '--large-mib', '1')
+    $apps = Invoke-AnalysisCli @('scan', '--root', $fixture, '--category', 'projects', '--large-mib', '1')
+    $junk = Invoke-AnalysisCli @('scan', '--root', $game, '--category', 'cache')
+    if ($software.matched -ne 1 -or $software.items[0].category -ne 'Software' -or
+        $software.items[0].miB -ne 3 -or $software.items[0].limit -ne 'keep' -or $software.items[0].name -or
+        $apps.matched -ne 1 -or $junk.matched -ne 1 -or $junk.items[0].limit -ne 'keep') {
+        throw 'Installed games, large project files and unverified caches were not separated'
+    }
+    Write-Host 'PASS    software CLI lists game directories without exposing names or counting caches as program files'
     if ($Configuration -eq 'Release') {
         $out = @(& (Join-Path $project 'mingcleanup.cmd') scan --root "$fixture" --category projects --large-mib 1 2>&1)
         if ($LASTEXITCODE -ne 0 -or $out.Count -ne 1 -or ($out[0] | ConvertFrom-Json).matched -ne 1) {
@@ -96,10 +115,10 @@ try {
     }
 } finally {
     if ((Split-Path -Parent $fixture) -eq $parent -and (Split-Path -Leaf $fixture) -match '^mc-cli-[a-f0-9]{32} \u660E$') {
-        foreach ($item in @($cache, $backup, $large, $unknown)) {
+        foreach ($item in @($cache, $backup, $large, $unknown, $asset, $render)) {
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
-        foreach ($dir in @($bytecode, $fixture)) {
+        foreach ($dir in @($gameCache, $game, $common, $steamApps, $bytecode, $fixture)) {
             if (Test-Path -LiteralPath $dir -PathType Container) { [IO.Directory]::Delete($dir) }
         }
     }

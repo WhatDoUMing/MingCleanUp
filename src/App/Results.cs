@@ -46,7 +46,7 @@ public partial class MainWindow
         results = [];
         groups.Clear();
         projects.Clear();
-        projectSize = null;
+        tabSize = null;
     }
 
     void CancelPreview()
@@ -67,6 +67,7 @@ public partial class MainWindow
         if (IsKept(f)) return "保留基准";
         if (selected.ContainsKey(f.Path)) return "已选";
         if (settings.Published.Contains(f.Path, StringComparer.OrdinalIgnoreCase)) return "已保护";
+        if (f.Category == Category.Software) return f.IsGame ? "游戏" : "应用";
         if (settings.Locked(f)) return f.Category == Category.Iteration ? "保留" : "只读";
         if (f.IsPersonal) return "逐件核对";
         if (f.Eligibility == Eligibility.Batch) return "可重建";
@@ -80,7 +81,7 @@ public partial class MainWindow
         public Finding File => file;
         public string Name { get; } = file.Category == Category.Iteration ?
             Path.GetFileName(Path.GetDirectoryName(file.Path)) + "    " + Path.GetFileName(file.Path) : Path.GetFileName(file.Path);
-        public string Parent { get; } = (file.IsDirectory ? "工程目录    " : file.Category == Category.Large ? "大文件    " : "") +
+        public string Parent { get; } = (file.Category == Category.Software ? "" : file.IsDirectory ? "工程目录    " : file.Category == Category.Large ? "大文件    " : "") +
             (Path.GetDirectoryName(file.Path) ?? file.Path);
         public string Space { get; } = Bytes(file.Size);
         public string State => owner.Caption(file);
@@ -94,6 +95,8 @@ public partial class MainWindow
         public Brush CheckEdge => Brush(Chosen ? "#6FC7A9" : CanToggle ? "#A4ADBC" : "#E2E6ED");
         public Brush CheckColor => Brush(Chosen ? Mint : Paper);
         public Brush CheckInk => Brush(Chosen ? Teal : Sub);
+        public bool Software => file.Category == Category.Software;
+        public string SoftwareGlyph => file.IsGame ? "\uE7FC" : "\uECAA";
         public string CheckMark => Chosen ? "\uE73E" : CanToggle ? "" : "\uE72E";
         public event PropertyChangedEventHandler? PropertyChanged;
         public void Update() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
@@ -104,6 +107,7 @@ public partial class MainWindow
         Synopsis.Text = page switch
         {
             ViewId.Projects => "按工程对照多版预览。工程目录和大文件只供查看，源文件与发布件始终保留。",
+            ViewId.Software => "查看应用和游戏本体，已识别的缓存与日志另计。",
             ViewId.Duplicates => "完整内容一致的文件按组展示。每组需指定一份保留件。",
             ViewId.Personal => "仅根据修改日期筛选。打开原件核对后，可以逐件加入清单。",
             ViewId.Cache => "请先退出对应软件。查看用途和重建成本后再选择。",
@@ -134,11 +138,11 @@ public partial class MainWindow
         if (!groups.ContainsKey(selectedGroup) && !HasProjectFilter()) selectedGroup = "";
 
         var layout = Rows(0, 0, -1);
-        if (page == ViewId.Projects) layout.Put(ProjectTabs());
+        if (page is ViewId.Projects or ViewId.Software) layout.Put(ResultTabs());
         var filter = Cols(-1, 0, 0);
         var field = Cols(29, -1, 30);
         field.Put(Symbol("\uE721", 15, Muted));
-        string placeholder = "搜索文件名、路径或用途    Ctrl+F";
+        string placeholder = page == ViewId.Software ? "搜索软件名、路径或平台    Ctrl+F" : "搜索文件名、路径或用途    Ctrl+F";
         var hintText = field.Put(T(placeholder, 12.5, Muted), 1);
         hintText.IsHitTestVisible = false;
         search = field.Put(new TextBox { Text = query, BorderThickness = new Thickness(0),
@@ -211,7 +215,7 @@ public partial class MainWindow
 
     void SizePicker()
     {
-        var menu = new ContextMenu { PlacementTarget = projectSize ?? selector, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var menu = new ContextMenu { PlacementTarget = tabSize ?? selector, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         for (int i = 0; i < Sizes.Length; i++)
         {
             var index = i;
@@ -272,7 +276,7 @@ public partial class MainWindow
                 selectedGroup = key;
                 if (page == ViewId.Projects)
                 {
-                    if (!results.Any(f => InScope(f) && MatchesTab(f, projectTab))) projectTab = ProjectTab.All;
+                    if (!results.Any(f => InScope(f) && MatchesTab(f, resultTab))) resultTab = ResultTab.All;
                     Navigate(page, false);
                 }
                 else { UpdateGroupLabel(); FilterResults(); }
@@ -293,7 +297,7 @@ public partial class MainWindow
     {
         if (rows == null) return;
         var items = results.Where(f => f.Size >= Sizes[sizeFilter] && InScope(f) &&
-            (page != ViewId.Projects || MatchesTab(f, projectTab))
+            (page is not (ViewId.Projects or ViewId.Software) || MatchesTab(f, resultTab))
             && (query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || f.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || f.Reason.Contains(query, StringComparison.OrdinalIgnoreCase)));
         items = sortMode switch
@@ -302,7 +306,7 @@ public partial class MainWindow
             2 => items.OrderByDescending(x => x.ModifiedUtc),
             3 => items.OrderBy(x => x.ModifiedUtc),
             4 => items.OrderBy(f => advice.TryGetValue(f.Path, out var item) ? (int)item.Tier : 3).ThenByDescending(f => f.Size),
-            _ when page == ViewId.Projects && projectTab is ProjectTab.All or ProjectTab.Iterations =>
+            _ when page == ViewId.Projects && resultTab is ResultTab.All or ResultTab.Iterations =>
                 items.OrderBy(f => f.Project.Length == 0).ThenBy(f => f.Project, ByVersion)
                     .ThenBy(f => f.IsDirectory ? 0 : f.Category == Category.Iteration ? 1 : 2)
                     .ThenBy(f => f.Group, ByVersion).ThenBy(f => f.Path, ByVersion),
@@ -389,6 +393,7 @@ public partial class MainWindow
         tally.Text = $"显示 {visible.Count:N0} / {results.Length:N0} 项";
         if (advice.Count > 0 && visible.Count(advice.ContainsKey) is > 0 and var reviewed)
             tally.Text += $"    AI {reviewed:N0} 项";
+        if (page == ViewId.Software) tally.Text += $"    {Bytes(results.Where(f => visible.Contains(f.Path)).Sum(f => f.Size))}";
         if (page != ViewId.Projects) return;
         var count = BatchCandidates().Length;
         multi.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;

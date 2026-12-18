@@ -178,6 +178,11 @@ internal static partial class Tests
         var keeper = report.Items.Single(f => f.Path == c.Paths.Last());
         var item = report.Items.Single(f => f.Path == c.Paths[0]);
         var pick = new Pick(item, keeper, FileProof.Read(item.Path), FileProof.Read(keeper.Path));
+        var software = item with { Category = Category.Software, Eligibility = Eligibility.Selectable, NeedsKeeper = false };
+        var faulty = new ScanReport { Root = report.Root, Items = [software] };
+        Reject<IOException>(() => ReviewPlan.Build(faulty, [pick with { File = software }], []), "software cannot enter a plan even with invalid selectable state");
+        Check(new Workspace().Locked(software) && AgentPlan.Limit(software, null, false) == AdviceTier.Keep,
+            "software cannot be unlocked by UI or model classification");
         Reject<IOException>(() => ReviewPlan.Build(report, [pick with { ReviewedSource = null }], []), "manual proof required");
         Reject<IOException>(() => ReviewPlan.Build(report, [pick with { Keeper = item }], []), "sole copy cannot be keeper");
         Reject<IOException>(() => ReviewPlan.Build(report, [pick], [c.Root]), "manual protection blocks the plan");

@@ -31,6 +31,7 @@ public static partial class AgentPlan
         "可重建的缓存子项" or "已核验的可重建预览" or "留存或用途未核实" or "待核实预览" or
         "久未修改的个人资料" or "工程构建产物" or "重建输入" or "疑似残留" or "大文件" or "大型工程" or
         "久未修改的工程" or "内容相同的文件" or "Steam 历史日志" or "Steam 着色器缓存" or "剪映预设" or
+        "游戏目录" or "应用目录" or "软件日志" or "软件缓存目录文件" or "软件下载缓存" or
         "剪映预渲染缓存" or "WPS 恢复备份" or "Visual Studio 组件缓存" or "浏览器磁盘缓存" => f.Label,
         _ => "用途未确认"
     };
@@ -56,7 +57,7 @@ public static partial class AgentPlan
 
     internal static AdviceTier Limit(Finding file, Finding? keeper, bool blocked)
     {
-        if (blocked || file.IsDirectory || file.Eligibility == Eligibility.Locked ||
+        if (blocked || file.IsDirectory || file.Category == Category.Software || file.Eligibility == Eligibility.Locked ||
             string.Equals(file.Path, keeper?.Path, StringComparison.OrdinalIgnoreCase)) return AdviceTier.Keep;
         if (file.IsPersonal || file.NeedsKeeper && keeper == null) return AdviceTier.Review;
         if (file.Category == Category.Cache && file.Eligibility == Eligibility.Selectable &&

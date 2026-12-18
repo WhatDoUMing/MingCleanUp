@@ -9,16 +9,18 @@ namespace MingCleanUp;
 public partial class MainWindow
 {
     const string ProjectPrefix = "project:";
-    enum ProjectTab { All, Iterations, Directories, LargeFiles }
-    ProjectTab projectTab;
-    Button? projectSize;
+    enum ResultTab { All, Iterations, Directories, LargeFiles, Apps, Games }
+    ResultTab resultTab;
+    Button? tabSize;
     Dictionary<string, Finding[]> projects = new(StringComparer.OrdinalIgnoreCase);
 
-    static bool MatchesTab(Finding file, ProjectTab tab) => tab switch
+    static bool MatchesTab(Finding file, ResultTab tab) => tab switch
     {
-        ProjectTab.Iterations => file.Category == Category.Iteration,
-        ProjectTab.Directories => file.IsDirectory,
-        ProjectTab.LargeFiles => file.Category == Category.Large && !file.IsDirectory,
+        ResultTab.Apps => !file.IsGame,
+        ResultTab.Games => file.IsGame,
+        ResultTab.Iterations => file.Category == Category.Iteration,
+        ResultTab.Directories => file.IsDirectory,
+        ResultTab.LargeFiles => file.Category == Category.Large && !file.IsDirectory,
         _ => true
     };
 
@@ -78,30 +80,30 @@ public partial class MainWindow
         }
     }
 
-    void OpenProject(string path, ProjectTab tab)
+    void OpenProject(string path, ResultTab tab)
     {
         query = "";
         selectedGroup = ProjectPrefix + path;
-        projectTab = tab;
+        resultTab = tab;
         sizeFilter = 0;
         sortMode = 0;
         focusPath = null;
         Navigate(ViewId.Projects, false);
     }
 
-    Grid ProjectTabs()
+    Grid ResultTabs()
     {
         var line = Cols(-1, 0);
         var items = results.Where(InScope).ToArray();
         var tabs = line.Put(H());
-        void Add(ProjectTab tab, string title)
+        void Add(ResultTab tab, string title)
         {
-            bool active = projectTab == tab;
+            bool active = resultTab == tab;
             int count = items.Count(f => MatchesTab(f, tab));
             var button = Button(title, () =>
             {
-                if (projectTab == tab) return;
-                projectTab = tab;
+                if (resultTab == tab) return;
+                resultTab = tab;
                 focusPath = null;
                 Navigate(page, false);
             }, "Quiet");
@@ -114,12 +116,20 @@ public partial class MainWindow
                 BorderThickness = new Thickness(0, 0, 0, 2), Margin = new Thickness(0, 0, 10, 0)
             });
         }
-        Add(ProjectTab.All, "全部");
-        Add(ProjectTab.Iterations, "迭代文件");
-        Add(ProjectTab.Directories, "工程目录");
-        Add(ProjectTab.LargeFiles, "大文件");
-        projectSize = line.Put(Button(SizeLabel(sizeFilter), SizePicker, "Quiet", "\uE71C"), 1);
-        projectSize.Foreground = Brush(Sub);
+        Add(ResultTab.All, "全部");
+        if (page == ViewId.Software)
+        {
+            Add(ResultTab.Apps, "应用");
+            Add(ResultTab.Games, "游戏");
+        }
+        else
+        {
+            Add(ResultTab.Iterations, "迭代文件");
+            Add(ResultTab.Directories, "工程目录");
+            Add(ResultTab.LargeFiles, "大文件");
+        }
+        tabSize = line.Put(Button(SizeLabel(sizeFilter), SizePicker, "Quiet", "\uE71C"), 1);
+        tabSize.Foreground = Brush(Sub);
         return line.Space(0, 0, 0, 12);
     }
 }

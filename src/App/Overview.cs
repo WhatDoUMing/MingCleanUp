@@ -12,6 +12,7 @@ public partial class MainWindow
     static string Detail(ViewId view) => view switch
     {
         ViewId.Projects => "对照迭代文件，查看工程目录和大文件",
+        ViewId.Software => "查看应用和游戏本体占用，缓存另计",
         ViewId.Personal => "按最后修改时间找出待整理的个人文件",
         ViewId.Duplicates => "完整核验文件内容，指定保留副本",
         ViewId.Cache => "检查应用缓存、开发中间文件和旧日志",
@@ -73,7 +74,7 @@ public partial class MainWindow
         foreach (var kind in Categories)
         {
             var line = Cols(46, -1, 0, 20);
-            line.Height = 65;
+            line.Height = 55;
             line.Put(Tile(CategoryOf(kind)));
             var list = ItemsFor(kind).ToList();
             string description = Detail(kind);
@@ -82,13 +83,21 @@ public partial class MainWindow
                     list.Count > 0 ? $"{list.Count:N0} 项    {list.Count(x => settings.Locked(x)):N0} 项只读" : "暂无符合条件的文件";
             if (kind == ViewId.Projects && list.Count > 0)
                 description = $"{list.Count(x => x.Category == Category.Iteration):N0} 项迭代    {list.Count(x => x.IsDirectory):N0} 个工程目录    {list.Count(x => x.Category == Category.Large && !x.IsDirectory):N0} 个大文件";
+            if (kind == ViewId.Software && report != null)
+                description = list.Count == 0 ? "未识别到应用或游戏目录" :
+                    $"{list.Count(x => !x.IsGame):N0} 个应用    {list.Count(x => x.IsGame):N0} 个游戏    缓存另计";
             var words = Stack(T(NavLabel(kind).Title, 14, Ink, true), T(description, 12, Muted).Space(top: 4));
             words.ToolTip = description;
             words.VerticalAlignment = VerticalAlignment.Center;
             line.Put(words, 1);
             if (report != null && list.Count > 0)
             {
-                var amount = kind == ViewId.Projects ? ProjectBytes(list) : list.DistinctBy(x => x.FileId).Sum(x => x.Size);
+                var amount = kind switch
+                {
+                    ViewId.Projects => ProjectBytes(list),
+                    ViewId.Software => list.Sum(x => x.Size),
+                    _ => list.DistinctBy(x => x.FileId).Sum(x => x.Size)
+                };
                 line.Put(Num(amount == 0 ? "查看" : Bytes(amount), 13.5, Sub).Space(8, 0, 6), 2);
             }
             line.Put(Symbol("\uE76C", 11, Muted), 3);

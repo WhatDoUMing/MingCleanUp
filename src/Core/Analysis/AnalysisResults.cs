@@ -27,5 +27,6 @@ public sealed record VerifiedPreviewInput(string Path, string Sha256);
 public sealed partial record Finding
 {
     public bool IsDirectory { get; init; }
+    public bool IsGame { get; init; }
     public IReadOnlyList<VerifiedPreviewInput> InputEvidence { get; init; } = [];
 }

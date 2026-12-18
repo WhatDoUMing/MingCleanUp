@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     DateTime finished;
     double elapsed;
     string statusLine = "";
-    static readonly ViewId[] Categories = [ViewId.Projects, ViewId.Personal, ViewId.Duplicates, ViewId.Cache];
+    static readonly ViewId[] Categories = [ViewId.Projects, ViewId.Software, ViewId.Personal, ViewId.Duplicates, ViewId.Cache];
 
     internal MainWindow(LocalStore store, Func<IEnumerable<string>, IEnumerable<PreviewManifest>, VaultService>? serviceFactory = null,
         Func<AgentBinding, IAnalysisProvider>? analysisFactory = null)
@@ -127,6 +127,7 @@ public partial class MainWindow : Window
     static Category CategoryOf(ViewId view) => view switch
     {
         ViewId.Projects => Category.Iteration,
+        ViewId.Software => Category.Software,
         ViewId.Personal => Category.Personal,
         ViewId.Duplicates => Category.Duplicate,
         ViewId.Cache => Category.Cache,
@@ -136,6 +137,7 @@ public partial class MainWindow : Window
     static ViewId ViewOf(Category category) => category switch
     {
         Category.Iteration or Category.Large => ViewId.Projects,
+        Category.Software => ViewId.Software,
         Category.Personal => ViewId.Personal,
         Category.Duplicate => ViewId.Duplicates,
         Category.Cache or Category.Residue => ViewId.Cache,
@@ -213,7 +215,7 @@ public partial class MainWindow : Window
         navigating = true;
         try
         {
-            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; projectTab = ProjectTab.All; }
+            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; resultTab = ResultTab.All; }
             search = null;
             scopeButton = null;
             ClearInspection();
@@ -362,7 +364,7 @@ public partial class MainWindow : Window
             InvalidateReport();
             query = selectedGroup = "";
             focusPath = null;
-            projectTab = ProjectTab.All;
+            resultTab = ResultTab.All;
             sizeFilter = 0;
             scannedDeep = options.Deep;
             report = next;

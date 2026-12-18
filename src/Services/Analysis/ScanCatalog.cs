@@ -97,7 +97,8 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
         return KindId(new(label, item.Category.ToString(), limit, item.IsDirectory));
     }
 
-    public void Observe(string path, long size, DateTime modified, string project, Finding? local, bool alias, bool restricted)
+    public void Observe(string path, long size, DateTime modified, string project, Finding? local, bool alias, bool restricted,
+        bool installed = false)
     {
         if (complete) throw new InvalidOperationException("扫描索引已完成");
         bool directory = local?.IsDirectory == true;
@@ -110,7 +111,8 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
         }
         if (directory) Directories++; else Files++;
         var format = directory ? "目录" : AgentPlan.FormatOf(path);
-        var kind = local == null
+        var kind = installed && !directory ? KindId(new("软件本体文件", "Software", AdviceTier.Keep, false))
+            : local == null
             ? KindId(new(OutsideRules(path, format, project.Length > 0), "Other",
                 restricted || alias ? AdviceTier.Keep : AdviceTier.Review, false))
             : Classify(local, alias);

@@ -10,6 +10,7 @@ CheckIterations(fixtures);
 CheckDuplicates(fixtures);
 CheckPersonalRules(fixtures);
 CheckSoftware(fixtures);
+CheckInstallSignals();
 CheckPerformance(fixtures);
 Console.WriteLine("Analysis checks passed.");
 
@@ -160,6 +161,51 @@ static void CheckPersonalRules(Fixtures fixtures)
     Console.WriteLine("Personal age, placement, attributes and duplicate intersection passed.");
 }
 
+static void CheckInstallSignals()
+{
+    static AnalysisRules.FolderContext Folder(string path, AnalysisRules.FolderContext? parent = null,
+        string[]? files = null, string[]? folders = null)
+    {
+        var signals = new AnalysisRules.FolderSignals();
+        foreach (var name in files ?? []) signals.Observe(name, false);
+        foreach (var name in folders ?? []) signals.Observe(name, true);
+        return AnalysisRules.Enter(path, Path.GetFileName(path), signals, parent ?? AnalysisRules.FolderContext.Empty);
+    }
+    static Finding? Classify(AnalysisRules.FolderContext folder, string name) =>
+        AnalysisRules.Classify(Path.Join(@"D:\Sample", name), name,
+            new FileStamp("test", 999, DateTime.UtcNow.AddDays(-800), 1, false), FileAttributes.Normal,
+            folder, DateTime.UtcNow.AddDays(-100), 1);
+
+    var game = Folder(@"D:\游戏\海岸", files: ["start.exe", "UnityPlayer.dll"]);
+    Require(game.Installation is { Game: true } && Classify(game, "resources.pak") == null,
+        "Unity games are installation payload, not separate large files");
+    Require(Folder(@"D:\游戏\星空", files: ["region-03.pak"]).Installation is { Game: true } &&
+        Folder(@"D:\文档\素材", files: ["region-03.pak"]).Installation == null, "package hint needs a game library");
+    var mixed = Folder(@"D:\Games\Editor", files: ["sample.exe", "sample.dll", "project.godot"]);
+    var compiled = Folder(@"D:\Games\Editor\bin", mixed, ["play.exe", "UnityPlayer.dll"]);
+    Require(mixed.Installation == null && mixed.Project.Length > 0 && compiled.Installation == null &&
+        Classify(compiled, "play.exe")?.Label == "工程构建产物", "project markers and outputs take priority");
+    Require(Folder(@"D:\Downloads", files: ["a.exe", "b.dll"]).Installation == null &&
+        Folder(@"D:\Downloads\Setup", files: ["Photo-setup.exe", "setup.dll"]).Installation == null &&
+        Folder(@"D:\临时文件", files: ["a.exe"]).Installation == null, "downloads and standalone executables are not installations");
+    var app = Folder(@"D:\Applications\小工具", files: ["tool.exe"]);
+    var appCache = Folder(@"D:\Applications\小工具\Cache", app, ["uninstall.exe"]);
+    Require(app.Installation is { Game: false } && appCache.Installation == app.Installation &&
+        Classify(appCache, "x.bin") is { Category: Category.Cache, Eligibility: Eligibility.Locked } &&
+        Classify(appCache, "slot.sav") == null, "no duplicate installation inside software cache or save candidate");
+    var data = Folder(@"D:\AppData");
+    var gpu = Folder(@"D:\AppData\GPUCache", data, ["fake.exe", "a.dll"]);
+    Require(gpu.Installation == null && Classify(gpu, "index") is { Category: Category.Cache, Eligibility: Eligibility.Locked },
+        "application data alone can supply read-only cache evidence");
+    var xbox = Folder(@"D:\XboxGames\Campaign", folders: ["Content"]);
+    Require(xbox.Installation is { Game: true } && Folder(@"D:\XboxGames\Campaign\Content", xbox,
+        ["MicrosoftGame.config"]).Installation == xbox.Installation, "Xbox root counted once");
+    var restricted = Folder(@"D:\.MingCleanUp.Vault");
+    Require(Folder(@"D:\.MingCleanUp.Vault\Game", restricted, ["demo.exe", "UnityPlayer.dll"]).Installation == null,
+        "protected system area cannot become a software entry");
+    Console.WriteLine("Game libraries, portable apps, builds, caches, saves and installer negatives passed.");
+}
+
 static void CheckSoftware(Fixtures fixtures)
 {
     var root = fixtures.Directory("SoftwareCases");
@@ -167,6 +213,7 @@ static void CheckSoftware(Fixtures fixtures)
     var steam = fixtures.Write("SoftwareCases/Steam/logs/content_log.previous.txt", [1, 3]);
     var current = fixtures.Write("SoftwareCases/Steam/logs/content_log.txt", [1, 4]);
     var shader = fixtures.Write("SoftwareCases/Steam/steamapps/shadercache/9513/renderer/render.foz", [2, 3]);
+    var gameLog = fixtures.Write("SoftwareCases/Steam/steamapps/common/ExampleGame/logs/content_log.previous.txt", [4, 3]);
     var hidden = fixtures.Write("SoftwareCases/Steam/logs/hidden_log.previous.txt", [2, 4]);
     File.SetAttributes(hidden, FileAttributes.Hidden);
     var preRender = fixtures.Write("SoftwareCases/JianyingPro/User Data/Cache/PreRender/cache-item.mp4", [2, 5]);
@@ -186,6 +233,7 @@ static void CheckSoftware(Fixtures fixtures)
     Require(Find(report, steam).Eligibility == Eligibility.Selectable && Find(report, steam).Reason.Contains("排障"), "Steam old log only");
     Require(report.Items.All(item => item.Path != current), "current Steam log stays out");
     Require(Find(report, shader).Eligibility == Eligibility.Selectable, "Steam shader cache");
+    Require(report.Items.All(f => f.Path != gameLog || f.Eligibility == Eligibility.Locked), "client log rule never unlocks installed game files");
     Require(Find(report, hidden).Eligibility == Eligibility.Locked, "hidden cache remains locked");
     Require(Find(report, preRender).Eligibility == Eligibility.Selectable, "Jianying pre-render cache");
     Require(Find(report, readOnly).Eligibility == Eligibility.Locked, "read-only cache remains locked");

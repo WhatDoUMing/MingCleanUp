@@ -8,9 +8,8 @@ internal static class AnalysisRules
         "Windows", "Windows.old", "WindowsApps", "WpSystem", "ProgramData", "Recovery", "Boot", "Config.Msi",
         "PerfLogs", "MSOCache", "System32", ".git", ".hg", ".svn", ".mingcleanup", ".MingCleanUp.Vault", "MingCleanUp.Data",
         "MingCleanUp-Quarantine", "PurrgeCache", ".tools", ".work");
-    private static readonly HashSet<string> SoftwareAreas = Names("Program Files", "Program Files (x86)",
-        "Software", "Applications", "Apps", "Installed Programs", "SteamLibrary", "steamapps", "Epic Games", "AppData", "User Data",
-        "软件", "程序", "应用程序", "软件安装", "游戏", "应用安装");
+    private static readonly HashSet<string> SoftwareAreas = Names("SteamLibrary", "steamapps", "Epic Games", "AppData",
+        "User Data", "游戏");
     private static readonly HashSet<string> AgentState = Names(".codex", ".claude", ".agents", ".cursor",
         ".opencode", ".gitlab", ".github", ".idea", "secrets", "credentials", ".ssh", ".gnupg");
     private static readonly HashSet<string> SourceAreas = Names("src", "source", "sources", "assets", "raw",
@@ -62,10 +61,15 @@ internal static class AnalysisRules
     {
         var hardRestricted = parent.HardRestricted || SystemAreas.Contains(name) || AgentState.Contains(name);
         var software = SoftwareRules.Recognize(path, name, signals, parent.Software);
-        var restricted = parent.Restricted || hardRestricted || SoftwareAreas.Contains(name) || software != SoftwareKind.None;
+        var restricted = parent.Restricted || hardRestricted || InstallRules.IsAppRoot(name)
+            || SoftwareAreas.Contains(name) || software != SoftwareKind.None;
         var protectedContent = parent.ProtectedContent || SourceAreas.Contains(name) || BackupAreas.Contains(name)
             || PublishedAreas.Contains(name) || ProtectedName.IsMatch(name);
-        var inSoftware = signals.HasUninstaller || (signals.HasExecutable && signals.HasRuntimeFiles);
+        var container = protectedContent || PersonalAreas.Contains(name) || BuildAreas.Contains(name) || OutputAreas.Contains(name);
+        var installation = hardRestricted || container && parent.Installation == null
+            ? null : InstallRules.Detect(path, name, signals, parent);
+        restricted |= installation != null;
+        var area = InstallRules.Area(name, parent, restricted && !hardRestricted);
         var version = !protectedContent && !restricted && IsVersionName(name);
         var output = !protectedContent && !restricted && OutputAreas.Contains(name);
         var newProject = !restricted && !protectedContent && !parent.Version && !version && !output && signals.HasProjectMarker;
@@ -84,9 +88,11 @@ internal static class AnalysisRules
                 series = Path.GetDirectoryName(path) ?? path;
         }
 
+        if (!build && !signals.HasProjectMarker && (signals.HasUninstaller || signals.HasExecutable && signals.HasRuntimeFiles))
+            restricted = true;
         return new FolderContext(project, series, !newProject && parent.Output || output, parent.Version || version,
-            parent.Personal || PersonalAreas.Contains(name), restricted || (inSoftware && !build && !signals.HasProjectMarker),
-            protectedContent, build, hardRestricted, software, inferred || !newProject && parent.InferredProject);
+            parent.Personal || PersonalAreas.Contains(name), restricted,
+            protectedContent, build, hardRestricted, software, inferred || !newProject && parent.InferredProject, installation, area);
     }
 
     internal static Finding? Classify(string path, string name, FileStamp stamp, FileAttributes attributes,
@@ -97,12 +103,15 @@ internal static class AnalysisRules
         var protectedFile = scope.ProtectedContent || ProtectedName.IsMatch(stem) || SourceFormats.Contains(extension);
         var ordinary = IsOrdinary(attributes, stamp);
         var safe = !scope.Restricted && ordinary;
-        if (!scope.HardRestricted && SoftwareRules.Classify(path, name, extension, scope.Software) is { } software)
+        if (!scope.HardRestricted && (SoftwareRules.Classify(path, name, extension, scope.Software)
+            ?? InstallRules.Data(scope, extension)) is { } software)
         {
             var eligible = ordinary && software.CanSelect && !protectedFile;
             return Create(path, stamp, software.Category, eligible ? Eligibility.Selectable : Eligibility.Locked,
                 software.Label, software.Reason) with { Group = "cache:" + (Path.GetDirectoryName(path) ?? path) };
         }
+        if (scope.Installation != null || scope.Area != InstallArea.Program)
+            return null;
         var visual = PreviewFormats.Contains(extension);
         var person = !protectedFile && IsPersonal(extension, scope);
         var project = scope.Project;
@@ -239,7 +248,8 @@ internal static class AnalysisRules
     private static HashSet<string> Names(params string[] items) => new(items, StringComparer.OrdinalIgnoreCase);
 
     internal sealed record FolderContext(string Project, string Series, bool Output, bool Version, bool Personal,
-        bool Restricted, bool ProtectedContent, bool Build, bool HardRestricted, SoftwareKind Software, bool InferredProject)
+        bool Restricted, bool ProtectedContent, bool Build, bool HardRestricted, SoftwareKind Software, bool InferredProject,
+        Installation? Installation = null, InstallArea Area = InstallArea.Program)
     {
         internal static FolderContext Empty { get; } = new("", "", false, false, false, false, false, false, false,
             SoftwareKind.None, false);
@@ -249,6 +259,13 @@ internal static class AnalysisRules
     {
         internal bool HasProjectMarker;
         internal bool HasExecutable;
+        internal bool HasLauncher;
+        internal bool HasGameRuntime;
+        internal bool HasEpicStore;
+        internal bool HasXboxManifest;
+        internal bool HasGameContent;
+        internal bool HasGamePackage;
+        internal bool HasBinaries;
         internal bool HasRuntimeFiles;
         internal bool HasUninstaller;
         internal bool HasSteamExecutable;
@@ -266,6 +283,9 @@ internal static class AnalysisRules
                 HasProjectMarker |= Same(name, "src");
                 HasRuntimeFiles |= Same(name, "locales") || Same(name, "runtime") || Same(name, "resources");
                 HasSteamApps |= Same(name, "steamapps");
+                HasEpicStore |= Same(name, ".egstore");
+                HasGameContent |= Same(name, "Content");
+                HasBinaries |= Same(name, "Binaries");
                 return;
             }
 
@@ -274,8 +294,14 @@ internal static class AnalysisRules
                 HasExecutable = true;
                 HasUninstaller |= Same(name, "uninstall.exe") || name.StartsWith("unins0", StringComparison.OrdinalIgnoreCase);
                 HasSteamExecutable |= Same(name, "steam.exe");
+                HasLauncher |= !name.Contains("setup", StringComparison.OrdinalIgnoreCase)
+                    && !name.Contains("install", StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith("unins", StringComparison.OrdinalIgnoreCase);
             }
-            HasRuntimeFiles |= Same(extension, ".dll");
+            HasRuntimeFiles |= Same(extension, ".dll") || name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase);
+            HasGameRuntime |= Same(name, "UnityPlayer.dll") || Same(name, "steam_api64.dll") || Same(name, "steam_api.dll");
+            HasXboxManifest |= Same(name, "MicrosoftGame.config");
+            HasGamePackage |= Same(extension, ".pak") || Same(extension, ".pck") || Same(extension, ".ucas") || Same(extension, ".utoc");
         }
     }
 }

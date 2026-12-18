@@ -101,7 +101,7 @@ public partial class MainWindow
                 info.Children.Add(Button("查看文件详情", () =>
                 {
                     Window.GetWindow(list)?.Close();
-                    projectTab = ProjectTab.All;
+                    resultTab = ResultTab.All;
                     query = selectedGroup = "";
                     sizeFilter = sortMode = 0;
                     focusPath = file.Path;

@@ -23,13 +23,13 @@
       <Setter Property="Height" Value="35"/>
     </Style>
     <DataTemplate x:Key="ResultRow">
-      <Grid Height="75" Background="Transparent" Margin="11,0,12,0">
+      <Grid x:Name="ResultGrid" Height="75" Background="Transparent" Margin="11,0,12,0">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="30"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Button Tag="{Binding}" Click="ToggleRow" Width="25" Height="28" Cursor="Hand"
+        <Button x:Name="SelectionButton" Tag="{Binding}" Click="ToggleRow" Width="25" Height="28" Cursor="Hand"
               Padding="0" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
               IsEnabled="{Binding CanToggle}" AutomationProperties.Name="{Binding ToggleDescription}" ToolTip="{Binding ToggleDescription}">
           <Border Width="17" Height="17" CornerRadius="4" BorderThickness="1" BorderBrush="{Binding CheckEdge}"
@@ -38,6 +38,11 @@
                        FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           </Border>
         </Button>
+        <Border x:Name="AppIcon" TextElement.Foreground="#A95741" Background="#FFF2EC" Visibility="Collapsed"
+                Width="27" Height="27" CornerRadius="7" VerticalAlignment="Center" HorizontalAlignment="Left">
+          <TextBlock Text="{Binding SoftwareGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                     FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,6,0">
           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="#202634" FontSize="13.5" FontWeight="SemiBold"
                      ToolTip="{Binding File.Path}"/>
@@ -58,6 +63,17 @@
           </TextBlock>
         </StackPanel>
       </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Software}" Value="True">
+          <Setter TargetName="ResultGrid" Property="Height" Value="66"/>
+          <Setter TargetName="SelectionButton" Property="Visibility" Value="Collapsed"/>
+          <Setter TargetName="AppIcon" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding File.IsGame}" Value="True">
+          <Setter TargetName="AppIcon" Property="Background" Value="#F3F0FF"/>
+          <Setter TargetName="AppIcon" Property="TextElement.Foreground" Value="#785FBE"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="AdviceRow">
       <Grid Margin="10,10,12,10">

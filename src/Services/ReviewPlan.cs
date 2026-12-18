@@ -125,7 +125,7 @@ public sealed class ReviewPlan
             token.ThrowIfCancellationRequested();
             var item = pick.File;
             if (item.Eligibility is not (Eligibility.Manual or Eligibility.Selectable or Eligibility.Batch) ||
-                item.Category == Category.Large || Protection.IsBlocked(item.Path, blocked))
+                item.IsDirectory || item.Category is Category.Large or Category.Software || Protection.IsBlocked(item.Path, blocked))
                 throw new IOException("清单中含受保护的项目");
             var source = Match(item);
             if (!targets.Add(source.Stamp.FileId)) throw new IOException("同一个对象只能选择一次");
