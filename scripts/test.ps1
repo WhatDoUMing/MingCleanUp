@@ -35,7 +35,9 @@ try {
         dotnet $program @options
         if ($LASTEXITCODE -ne 0) { throw "$key checks failed." }
     }
-    Write-Host 'All four suites passed.'
+    Write-Host '[Recorder]'
+    & (Join-Path $project 'tests\Recorder\Check.ps1')
+    Write-Host 'All five suites passed.'
 } finally {
     Pop-Location
 }

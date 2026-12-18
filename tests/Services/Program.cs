@@ -6,8 +6,15 @@ internal static partial class Tests
 {
     static int count;
     static string parent = null!, sandbox = null!;
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args is ["--read-recording", var file])
+        {
+            var record = System.Text.Json.JsonSerializer.Deserialize<PreviewManifest>(File.ReadAllText(file))!;
+            var report = new ScanEngine([record]).Scan(new ScanOptions(record.ProjectRoot, Deep: true), null, default);
+            Check(report.Items.Count(x => x.Eligibility == Eligibility.Batch) == 2, "two generated records verified in the scanner");
+            return 0;
+        }
         parent = DiskGuard.Normalize(Environment.GetEnvironmentVariable("MINGCLEANUP_SAMPLE_PARENT")
             ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".fixtures")));
         Directory.CreateDirectory(parent);
