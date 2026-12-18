@@ -33,6 +33,9 @@ static void CheckInventory(Fixtures fixtures)
     Require(report.Bytes == 360 && report.Files == 3 && report.HardLinkAliases == 1, "depth/hard-link totals");
     Require(report.VolumeMeasured && report.VolumeCapacityBytes >= report.VolumeAvailableBytes, "volume readings");
     Require(report.Folders[0] == new FolderTotal(root, 360, 3), "root total first");
+    var differentSkip = new ScanEngine().Scan(new ScanOptions(root, Exclusions: [home]), null, default);
+    Require(differentSkip.Skipped == report.Skipped && differentSkip.CoverageId != report.CoverageId,
+        "equal gap counts with distinct paths have distinct coverage");
     var below = report.Folders.Single(f => f.Path == Path.Combine(root, "Layer", "Below"));
     Require(below.Bytes is 90 or 330, "depth-three files counted in second-level total");
     Require(report.Gaps.Any(gap => gap.Path == Path.Combine(root, "link")), "junction coverage");
@@ -75,6 +78,11 @@ static void CheckIterations(Fixtures fixtures)
 
     var subtree = new ScanEngine([fake]).Scan(options with { Root = Path.Combine(project, "output") }, null, default);
     Require(Find(subtree, paths[0]).Eligibility == Eligibility.Manual, "partial project scan cannot authorize external inputs");
+    var dependent = new PreviewManifest(1, project, [
+        new PreviewRecord(records[2].RelativePath, records[2].Sha256,
+            [new PreviewInput(records[3].RelativePath, records[3].Sha256)])]);
+    var protectedReport = new ScanEngine([dependent]).Scan(options, null, default);
+    Require(Find(protectedReport, paths[3]).Eligibility == Eligibility.Locked, "preview used as rebuilding input must be protected");
     var edited = paths[1];
     var beforeEdit = File.GetLastWriteTimeUtc(edited);
     File.WriteAllBytes(edited, [99, 3, 5]);

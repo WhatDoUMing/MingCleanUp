@@ -10,6 +10,7 @@ public sealed class VaultService
     readonly VaultFiles vault;
     readonly string[] exclusions;
     readonly IReadOnlyDictionary<string, ApprovedPreview> trusted;
+    readonly HashSet<string> requiredInputs;
     internal Action<Receipt>? AfterPhysicalChange { get; init; }
 
     public VaultService(LocalStore store, IEnumerable<string> protectedPaths, IEnumerable<PreviewManifest>? approved = null)
@@ -22,6 +23,8 @@ public sealed class VaultService
         vault = new VaultFiles(testVault == null ? null : DiskGuard.Normalize(testVault));
         exclusions = protectedPaths.Append(store.DirectoryPath).Select(DiskGuard.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         trusted = ContentReview.ValidateManifests(approved ?? []);
+        requiredInputs = trusted.Values.SelectMany(p => p.Inputs).Select(x => x.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     public IReadOnlyList<Receipt> Records() => store.List<Receipt>(Journal);
@@ -53,7 +56,7 @@ public sealed class VaultService
 
     void CheckTarget(Receipt entry)
     {
-        if (Protection.IsBlocked(entry.Source.Path, exclusions)) throw new IOException("原路径目前受保护");
+        if (requiredInputs.Contains(entry.Source.Path) || Protection.IsBlocked(entry.Source.Path, exclusions)) throw new IOException("原路径目前受保护");
         if (entry.Inputs.Length != 0)
         {
             if (!trusted.TryGetValue(entry.Source.Path, out var manifest) ||

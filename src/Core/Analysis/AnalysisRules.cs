@@ -195,7 +195,7 @@ internal static class AnalysisRules
         if (scope.Restricted || scope.ProtectedContent || scope.Build
             || scope.Project.Length != 0 && (!scope.InferredProject || !scope.Personal))
             return false;
-        return OfficeFormats.Contains(extension)
+        return OfficeFormats.Contains(extension) || Same(extension, ".pdf")
             || (scope.Personal && (PersonalFormats.Contains(extension) || PreviewFormats.Contains(extension)));
     }
 
@@ -207,7 +207,7 @@ internal static class AnalysisRules
     {
         var directory = Path.GetDirectoryName(path) ?? "";
         var directoryName = Path.GetFileName(directory);
-        if (Same(directoryName, "__pycache__") && Same(extension, ".pyc") && name.Contains(".cpython-", StringComparison.OrdinalIgnoreCase))
+        if (Same(directoryName, "__pycache__") && Same(extension, ".pyc") && name.IndexOf(".cpython-", StringComparison.OrdinalIgnoreCase) > 0)
             return "Python 字节码缓存，运行相应代码后可再生成。";
         if (scope.Project.Length != 0 && Same(directoryName, "cache") && HasSegment(directory, ".pytest_cache")
             && (Same(name, "nodeids") || Same(name, "lastfailed") || Same(name, "stepwise")))

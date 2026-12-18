@@ -75,6 +75,7 @@ public sealed class LocalStore : IDisposable
     public Dictionary<string, long> Record(ScanReport report, string policy)
     {
         string name = report.Root.ToUpperInvariant();
+        policy += "|coverage=" + report.CoverageId;
         var previous = Read<HistoryRow>("disk", name);
         var totals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in report.Folders) totals[folder.Path.ToUpperInvariant()] = folder.Bytes;
@@ -82,13 +83,14 @@ public sealed class LocalStore : IDisposable
         if (previous != null && previous.Policy == policy && previous.Skipped == report.Skipped)
         {
             foreach ((var path, var size) in totals)
-                deltas[path] = size - previous.Totals.GetValueOrDefault(path);
+                if (previous.Totals.TryGetValue(path, out var prior)) deltas[path] = size - prior;
+                else if (report.FolderTotalsOmitted == 0 && !previous.Truncated) deltas[path] = size;
         }
-        Save("disk", name, new HistoryRow(DateTime.UtcNow, policy, report.Skipped, totals));
+        Save("disk", name, new HistoryRow(DateTime.UtcNow, policy, report.Skipped, totals, report.FolderTotalsOmitted != 0));
         return deltas;
     }
 
-    sealed record HistoryRow(DateTime Time, string Policy, long Skipped, Dictionary<string, long> Totals);
+    sealed record HistoryRow(DateTime Time, string Policy, long Skipped, Dictionary<string, long> Totals, bool Truncated);
 
     List<string> Exec(string sql, params string[] values)
     {

@@ -4,6 +4,7 @@ public sealed record ScanGap(string Path, string Reason);
 
 public sealed partial class ScanReport
 {
+    public string CoverageId { get; internal set; } = "";
     public long VolumeCapacityBytes { get; internal set; }
     public long VolumeAvailableBytes { get; internal set; }
     public bool VolumeMeasured { get; internal set; }

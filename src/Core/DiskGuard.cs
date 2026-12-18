@@ -9,7 +9,7 @@ namespace MingCleanUp.Core;
 public static partial class DiskGuard
 {
     const uint AttributesOnly = 0x80, Read = 0x80000000, DeleteAccess = 0x10000;
-    const uint NoFollow = 0x00200000, DirectoryFlag = 0x02000000;
+    const uint NoFollow = 0x00200000, NoRecall = 0x00100000, DirectoryFlag = 0x02000000;
     const uint Unsupported = 0x400 | 0x1000 | 0x40000 | 0x400000;
     const uint AllSharing = 7, ProtectedFlags = 1 | 2 | 4 | 0x40 | 0x4000;
 
@@ -53,7 +53,7 @@ public static partial class DiskGuard
     static SafeFileHandle Open(string full, uint access, uint share, bool directory)
     {
         var h = CreateFileW(@"\\?\" + full, access, share, 0, 3,
-            NoFollow | (directory ? DirectoryFlag : 0), 0);
+            NoFollow | NoRecall | (directory ? DirectoryFlag : 0), 0);
         if (h.IsInvalid)
         {
             var exception = Error("无法锁定目标，可能已变动、占用或无权访问");

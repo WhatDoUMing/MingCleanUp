@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.IO.Enumeration;
 using Microsoft.Win32.SafeHandles;
 using static MingCleanUp.Core.AnalysisRules;
@@ -47,9 +49,11 @@ public sealed class ScanEngine
         private readonly LargestItems<DuplicateInput> duplicateInputs = new(DuplicateInputLimit);
         private readonly Stopwatch time = Stopwatch.StartNew();
         private long lastProgress = -1000;
+        private readonly IncrementalHash coverage = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         internal ScanReport Execute()
         {
+            using var signature = coverage;
             if (new DriveInfo(report.Root[..3]).DriveType != DriveType.Fixed)
                 throw new IOException("请选择本机固定磁盘");
             MeasureVolume();
@@ -77,6 +81,7 @@ public sealed class ScanEngine
             report.FindingsOmitted = findings.Values.Sum(bucket => bucket.Omitted);
             report.DuplicateInputsOmitted = duplicateInputs.Omitted;
             report.Gaps = gaps;
+            report.CoverageId = Convert.ToHexString(coverage.GetHashAndReset());
             if (report.GapsOmitted != 0)
                 report.Warnings.Add($"另有 {report.GapsOmitted:N0} 处未覆盖位置未逐一列出。");
             if (report.FindingsOmitted != 0)
@@ -181,7 +186,11 @@ public sealed class ScanEngine
             {
                 if (depth == 0) pins = DiskGuard.PinDirectory(path);
                 handle = DiskGuard.OpenList(path);
-                if (depth == 0) volume = DiskGuard.VolumeId(handle);
+                if (depth == 0)
+                {
+                    volume = DiskGuard.VolumeId(handle);
+                    coverage.AppendData(Convert.FromHexString(DiskGuard.DirectoryId(path)));
+                }
                 IEnumerable<DirectoryEntry> Entries() => DiskGuard.ReadDirectory(handle, () => Enumerate(path));
                 List<DirectoryEntry>? cache = null;
                 var name = Path.GetFileName(path);
@@ -305,21 +314,29 @@ public sealed class ScanEngine
         {
             var incompleteIteration = findings.TryGetValue(Category.Iteration, out var iteration) && iteration.Omitted != 0;
             var uncertainGroups = new HashSet<string>(StringComparer.Ordinal);
+            var rebuildInputs = approvedPreviews.Values.SelectMany(record => record.Inputs)
+                .Select(input => input.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < items.Count; index++)
             {
                 token.ThrowIfCancellationRequested();
                 var item = items[index];
                 if (item.Eligibility == Eligibility.Locked)
                     continue;
+                if (rebuildInputs.Contains(item.Path))
+                {
+                    items[index] = item with { Eligibility = Eligibility.Locked, Label = "重建输入",
+                        Reason = "已批准的生成清单依赖这个文件，保留原址。" };
+                    continue;
+                }
                 Publish(item.Path, "核对可审查项目");
                 try
                 {
                     var stamp = DiskGuard.Inspect(item.Path);
-                    if (!ContentReview.Matches(item, stamp) || stamp.HasStreams || stamp.Links != 1)
+                    if (!ContentReview.Matches(item, stamp) || stamp.HasStreams || stamp.Links != 1 || stamp.ProtectedAttributes != 0)
                     {
                         if (item.NeedsKeeper)
                             uncertainGroups.Add(item.Group);
-                        items[index] = item with { Eligibility = Eligibility.Locked, Reason = item.Reason + " 文件已变化、有多个硬链接或含附加数据流。" };
+                        items[index] = item with { Eligibility = Eligibility.Locked, Reason = item.Reason + " 文件已变化、受保护、有多个硬链接或含附加数据流。" };
                     }
                 }
                 catch (Exception e) when (IsReadError(e))
@@ -352,6 +369,7 @@ public sealed class ScanEngine
 
         private void Gap(string path, string reason)
         {
+            coverage.AppendData(Encoding.UTF8.GetBytes(path + "\0" + reason + "\0"));
             report.Skipped++;
             if (gaps.Count < GapLimit)
                 gaps.Add(new ScanGap(path, reason));
