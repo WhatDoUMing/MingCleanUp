@@ -76,7 +76,11 @@ public partial class MainWindow : Window
             }
         };
         Closing += OnClosing;
-        Loaded += (_, _) => { if (Vault().Records().Any(x => x.Pending)) _ = Reconcile(false); };
+        Loaded += (_, _) =>
+        {
+            try { if (Vault().Records().Any(x => x.Pending)) _ = Reconcile(false); }
+            catch (Exception error) { Error(error); }
+        };
         Closed += (_, _) => { CancelPreview(); toastTimer.Stop(); store.Dispose(); };
         PopulateMenu();
         Navigate(ViewId.Home);
@@ -195,7 +199,7 @@ public partial class MainWindow : Window
         navigating = true;
         try
         {
-            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = 0; }
+            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; }
             search = null;
             scopeButton = null;
             ClearInspection();
@@ -336,6 +340,8 @@ public partial class MainWindow : Window
 
     CancellationTokenSource Begin(string title, string subtitle, bool writing = false)
     {
+        toastTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
         op = new CancellationTokenSource();
         modifying = writing;
         Menu.IsEnabled = LowerMenu.IsEnabled = false;

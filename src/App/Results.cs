@@ -25,7 +25,9 @@ public partial class MainWindow
     Dictionary<string, Finding[]> groups = new(StringComparer.Ordinal);
     CancellationTokenSource? inspecting;
     string? focusPath;
-    int sortMode;
+    int sortMode, sizeFilter;
+    static readonly long[] Sizes = [0, 1L << 20, 10L << 20, 100L << 20, 1L << 30];
+    static string SizeLabel(int index) => index == 0 ? "所有大小" : "至少 " + Bytes(Sizes[index]);
     static readonly string[] SortTitles = ["默认排序", "体积从大到小", "最近修改", "最久未修改"];
     static readonly IComparer<string> ByVersion = Comparer<string>.Create((a, b) =>
         CultureInfo.InvariantCulture.CompareInfo.Compare(a, b, CompareOptions.NumericOrdering | CompareOptions.IgnoreCase));
@@ -154,6 +156,11 @@ public partial class MainWindow
             selector.Height = 40;
             UpdateGroupLabel();
         }
+        if (page is ViewId.Personal or ViewId.Large or ViewId.Cache)
+        {
+            selector = filter.Put(Button(SizeLabel(sizeFilter), SizePicker, "Action", "\uE71C").Space(10), 1);
+            selector.Height = 40;
+        }
         sorter = filter.Put(Button(SortTitles[sortMode], SortPicker, "Action", "\uE8CB").Space(10), 2);
         sorter.Height = 40;
         layout.Put(filter.Space(bottom: 15));
@@ -191,6 +198,19 @@ public partial class MainWindow
         layout.Put(columns, 0, 1);
         Body.Children.Add(layout);
         FilterResults();
+    }
+
+    void SizePicker()
+    {
+        var menu = new ContextMenu { PlacementTarget = selector, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        for (int i = 0; i < Sizes.Length; i++)
+        {
+            var index = i;
+            var option = new MenuItem { Header = SizeLabel(i), IsChecked = sizeFilter == i, Padding = new Thickness(9) };
+            option.Click += (_, _) => { sizeFilter = index; Navigate(page, false); };
+            menu.Items.Add(option);
+        }
+        menu.IsOpen = true;
     }
 
     void SortPicker()
@@ -249,7 +269,7 @@ public partial class MainWindow
     void FilterResults()
     {
         if (rows == null) return;
-        var items = results.Where(f => (selectedGroup.Length == 0 || f.Group == selectedGroup)
+        var items = results.Where(f => f.Size >= Sizes[sizeFilter] && (selectedGroup.Length == 0 || f.Group == selectedGroup)
             && (query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || f.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || f.Reason.Contains(query, StringComparison.OrdinalIgnoreCase)));
         items = sortMode switch

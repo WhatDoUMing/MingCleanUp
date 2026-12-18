@@ -60,6 +60,7 @@ public partial class MainWindow
                 {
                     selectedGroup = file.Group;
                     query = "";
+                    sizeFilter = 0;
                     focusPath = file.Path;
                     Navigate(file.Category == Category.Duplicate ? ViewId.Duplicates : ViewId.Agent, false);
                 }).Space(bottom: 9));
@@ -69,6 +70,14 @@ public partial class MainWindow
                     keeper == null ? "Solid" : "Action", "\uE8EC").Space(bottom: 9));
         }
 
+        if (open)
+        {
+            var toolbar = new WrapPanel().Space(-8, 0, 0, 8);
+            toolbar.Children.Add(Button("返回详情", () => Inspect(file), "Quiet", "\uE72B"));
+            if (CanKeep(file) && !kept && page != ViewId.Personal)
+                toolbar.Children.Add(Button(keeper == null ? "设为保留件" : "改为保留这份", () => _ = Keep(file), "Quiet"));
+            Add(toolbar);
+        }
         var preview = Stack();
         Add(preview);
         if (!file.IsDirectory)
@@ -149,8 +158,8 @@ public partial class MainWindow
                     image.StreamSource = stream;
                     image.CacheOption = BitmapCacheOption.OnLoad;
                     image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                    if (w >= h) image.DecodePixelWidth = Math.Min(880, w);
-                    else image.DecodePixelHeight = Math.Min(880, h);
+                    if (w >= h) image.DecodePixelWidth = Math.Min(1600, w);
+                    else image.DecodePixelHeight = Math.Min(1600, h);
                     image.EndInit();
                     image.Freeze();
                     return new Snapshot(proof, image, null);
@@ -162,23 +171,52 @@ public partial class MainWindow
         return new Snapshot(proof, null, null);
     }
 
-    static UIElement PreviewTile(Snapshot snap, string label)
+    UIElement PreviewTile(Snapshot snap, string label, Action enlarge)
     {
         var parent = Path.GetFileName(Path.GetDirectoryName(snap.Proof.Path));
         var group = Stack(T(label + "    " + parent, 12, Sub, true).Space(bottom: 5));
         if (snap.Picture != null)
         {
-            var image = new Image { Source = snap.Picture, Height = 135, Stretch = Stretch.Uniform };
+            var image = new Image { Source = snap.Picture, Height = 115, Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            group.Children.Add(Box(image, "#F7F8FA", 8, 5));
+            var zoom = Button("放大查看", enlarge, "Quiet");
+            zoom.Content = image;
+            zoom.ToolTip = "点击放大";
+            zoom.Padding = new Thickness(4);
+            zoom.Background = Brush("#F7F8FA");
+            zoom.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            group.Children.Add(zoom);
         }
         else if (snap.Excerpt != null)
             group.Children.Add(new TextBox { Text = snap.Excerpt, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                 FontSize = 12, Padding = new Thickness(7), MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 BorderBrush = Brush(Edge) });
         else group.Children.Add(T("此格式或大小不支持内嵌预览，请定位后用本机应用核对。", 12, Sub, wrap: true));
-        group.Children.Add(T(Path.GetFileName(snap.Proof.Path), 11.5, Muted, wrap: true).Space(top: 5));
+        group.ToolTip = snap.Proof.Path;
         return group;
+    }
+
+    void Enlarge(Snapshot current, Snapshot? reference)
+    {
+        var sheet = reference == null ? Cols(-1) : Cols(-1, 18, -1);
+        UIElement PanelFor(Snapshot snapshot, string heading)
+        {
+            var panel = Rows(0, 0, -1);
+            var path = snapshot.Proof.Path;
+            panel.Put(T(heading + "    " + Path.GetFileName(Path.GetDirectoryName(path)), 15, Ink, true));
+            panel.Put(T(path, 12, Sub, wrap: true).Space(top: 5, bottom: 12), 0, 1);
+            if (snapshot.Picture != null)
+            {
+                var image = new Image { Source = snapshot.Picture, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                panel.Put(Box(image, "#F7F8FA", 10, 8), 0, 2);
+            }
+            else panel.Put(T("请在原位置核对这份文件。", 13, Sub), 0, 2);
+            return panel;
+        }
+        sheet.Put(PanelFor(current, "当前文件"));
+        if (reference != null) sheet.Put(PanelFor(reference, "保留件"), 2);
+        OpenPanel(reference == null ? "查看图片" : "对照预览", sheet, true);
     }
 
     async Task LoadPreview(Finding file, Finding? keeper, StackPanel preview, CancellationToken token)
@@ -193,14 +231,18 @@ public partial class MainWindow
                 throw new IOException("保留件在指定后发生变化，请重新扫描。");
             preview.Children.Clear();
             var pair = reference == null ? Cols(-1) : Cols(-1, 10, -1);
-            pair.Put(PreviewTile(snap, "当前原件"));
-            if (reference != null) pair.Put(PreviewTile(reference, "保留件"), 2);
+            void Zoom() => Enlarge(snap, reference);
+            pair.Put(PreviewTile(snap, "当前原件", Zoom));
+            if (reference != null) pair.Put(PreviewTile(reference, "保留件", Zoom), 2);
             preview.Children.Add(pair.Space(0, 5, 0, 12));
             if (reference != null)
             {
                 pair.ToolTip = $"当前文件    {snap.Proof.Path}\n保留件    {reference.Proof.Path}";
                 string comparison = snap.Proof.Digest == reference.Proof.Digest ? "内容完全一致" : "内容有差异";
-                preview.Children.Add(T(comparison, 12.5, Sub, true).Space(bottom: 10));
+                var result = Cols(-1, 0);
+                result.Put(T(comparison, 12.5, Sub, true));
+                if (snap.Picture != null || reference.Picture != null) result.Put(Button("放大对照", Zoom, "Quiet", "\uE8A3"), 1);
+                preview.Children.Add(result.Space(bottom: 7));
             }
             if (MayPick(file) && !selected.ContainsKey(file.Path))
             {

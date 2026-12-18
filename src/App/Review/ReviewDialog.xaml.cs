@@ -38,6 +38,8 @@ public sealed partial class ReviewDialog : Window
         _entries = rows.Select(row => new ReviewEntry(row)).ToArray();
 
         InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         IsolationDetail.Text = "同卷隔离可恢复，暂不释放空间。取消勾选将直接永久删除。";
         if (!string.IsNullOrEmpty(isolationFolder))
         {

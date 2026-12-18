@@ -148,7 +148,7 @@ public partial class MainWindow
         var grid = Rows(0, -1, 0);
         var title = Cols(-1, 0);
         title.Put(T("目录占用", 16, Ink, true));
-        title.Put(Button("全部目录", () => ShowFolders(), "Quiet"), 1);
+        title.Put(Button("查看目录", ShowFolders, "Quiet"), 1);
         grid.Put(title);
         var folders = TopFolders();
         var list = Stack();
@@ -200,12 +200,24 @@ public partial class MainWindow
             list.Children.Clear();
             var found = folders.Where(f => f.Path.Contains(box.Text, StringComparison.OrdinalIgnoreCase)).ToArray();
             count.Text = $"范围内前两级目录    匹配 {found.Length:N0} 个，最多显示前 100 个";
-            foreach (var f in found.Take(100)) list.Children.Add(FolderBar(f, found[0].Bytes, false));
+            foreach (var f in found.Take(100))
+            {
+                var row = Cols(-1, 0);
+                row.Put(FolderBar(f, found[0].Bytes, false));
+                var choose = Button("选为范围", () =>
+                {
+                    Window.GetWindow(box)?.Close();
+                    ChangeScope(f.Path);
+                }, "Quiet");
+                choose.IsEnabled = !f.Path.Equals(report.Root, StringComparison.OrdinalIgnoreCase);
+                row.Put(choose.Space(12), 1);
+                list.Children.Add(row);
+            }
         }
         box.TextChanged += (_, _) => Filter();
         Filter();
         var grid = Rows(0, 0, 0, -1);
-        grid.Put(T("搜索目录，点击条目可定位", 13, Sub));
+        grid.Put(T("搜索目录，点击路径定位或选为下次扫描范围", 13, Sub));
         grid.Put(box, 0, 1);
         grid.Put(count, 0, 2);
         grid.Put(Scroll(list).Space(top: 10), 0, 3);
@@ -226,18 +238,18 @@ public partial class MainWindow
         };
         text.AddRange(r.Warnings);
         text.AddRange(r.Gaps.Select(g => $"{g.Reason}\n{g.Path}\n"));
-        if (r.GapsOmitted > 0) text.Add($"还有 {r.GapsOmitted:N0} 处未展开。");
+
         OpenPanel("扫描详情", new TextBox { Text = string.Join("\n", text), IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }
 
-    internal void OpenPanel(string title, UIElement content)
+    internal void OpenPanel(string title, UIElement content, bool wide = false)
     {
         var dlg = new Window
         {
             Owner = this, Title = title, Icon = Icon, Background = Brush(Paper),
             FontFamily = FontFamily, FontSize = 13, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Width = Math.Min(720, ActualWidth - 40), Height = Math.Min(590, ActualHeight - 40), MinWidth = 480, MinHeight = 350
+            Width = Math.Min(wide ? 1440 : 720, ActualWidth - 40), Height = Math.Min(wide ? 960 : 590, ActualHeight - 40), MinWidth = 480, MinHeight = 350
         };
         var body = Rows(0, -1, 0);
         body.Put(T(title, 20, Ink, true).Space(bottom: 15));

@@ -199,6 +199,11 @@ internal static partial class Program
             Check(Selected().Count == 0, "opening a preview leaves selection empty");
             Read<Border>("Toast").Visibility = Visibility.Collapsed;
             await Capture("comparison");
+            Later(() => Click("放大对照"));
+            var compare = await Dialog("对照预览");
+            Check(Children<Image>(compare).Count() == 2, "full-size comparison shows both versions");
+            compare.Close();
+            await Idle();
             Click("确认为预览稿，加入清单");
             Check(Selected().Single().Value.Keeper!.Path.Contains("v12\\"), "explicit manual approval tied to keeper");
             var query = Read<TextBox>("search");
@@ -244,6 +249,7 @@ internal static partial class Program
             window.Height = 804;
             await Idle();
             await PermanentWorkflow(root, project, store);
+            await VerifyBatch(project);
         }
         finally
         {

@@ -69,7 +69,7 @@ public partial class MainWindow
         var left = Rows(56, 1, -1, 1, 60);
         var header = Cols(-1, 0);
         var title = header.Put(T("", 15, Ink, true));
-        var switcher = header.Put(Button("全部记录", () => { }, "Quiet"), 1);
+        var switcher = header.Put(Button("全部记录", null, "Quiet"), 1);
         left.Put(header.Space(17, 0, 9));
         left.Put(Divider(), 0, 1);
         var list = left.Put(new ListBox

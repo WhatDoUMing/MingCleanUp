@@ -119,7 +119,7 @@ internal static class Visuals
         return b;
     }
 
-    internal static Button Button(string text, Action action, string style = "Action", string glyph = "")
+    internal static Button Button(string text, Action? action, string style = "Action", string glyph = "")
     {
         var b = new Button
         {
@@ -128,7 +128,7 @@ internal static class Visuals
             VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(b, text);
-        b.Click += (_, _) => action();
+        if (action != null) b.Click += (_, _) => action();
         return b;
     }
 

@@ -109,6 +109,6 @@
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="IsReadOnly" Value="True" />
         <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
-        <Setter Property="MaxHeight" Value="46" />
+        <Setter Property="MaxHeight" Value="68" />
     </Style>
 </ResourceDictionary>
