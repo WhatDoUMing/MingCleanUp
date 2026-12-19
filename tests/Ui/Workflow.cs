@@ -41,7 +41,7 @@ internal static partial class Program
         var original = FileProof.Read(note);
         var service = new VaultService(store, [], null, Path.Combine(root, ".MingCleanUp.Vault", "合成隔离区"));
         var preference = new ReviewPreferenceStore(store.DirectoryPath);
-        Later(() => Click("复核清单"));
+        Later(() => Click("清理所选"));
         var popup = await Dialog("复核所选文件");
         var review = (ReviewDialog)popup;
         Check(review.UseIsolation && !review.RememberChoice, "fresh UI defaults to isolate without remembering");
@@ -120,7 +120,7 @@ internal static partial class Program
         var preference = new ReviewPreferenceStore(store.DirectoryPath);
         Click("缓存与残留");
         Click("加入本次清单");
-        Later(() => Click("复核清单"));
+        Later(() => Click("清理所选"));
         var review = (ReviewDialog)await Dialog("复核所选文件");
         Check(review.UseIsolation && review.RememberChoice, "remembered isolation pre-filled on next operation");
         Option(review, "IsolateOption").SetCurrentValue(CheckBox.IsCheckedProperty, false);
@@ -141,7 +141,7 @@ internal static partial class Program
         await Idle();
         Click("缓存与残留");
         Click("加入本次清单");
-        Later(() => Click("复核清单"));
+        Later(() => Click("清理所选"));
         review = (ReviewDialog)await Dialog("复核所选文件");
         Check(!review.UseIsolation && review.RememberChoice, "direct choice remembered");
         Later(() => Click(Control(review, "ConfirmButton")));

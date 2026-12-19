@@ -104,7 +104,8 @@ try {
     $junk = Invoke-AnalysisCli @('scan', '--root', $game, '--category', 'cache')
     if ($software.matched -ne 1 -or $software.items[0].category -ne 'Software' -or
         $software.items[0].miB -ne 3 -or $software.items[0].limit -ne 'keep' -or $software.items[0].name -or
-        $apps.matched -ne 1 -or $junk.matched -ne 1 -or $junk.items[0].limit -ne 'keep') {
+        $apps.matched -ne 1 -or $apps.items[0].limit -ne 'review' -or
+        $junk.matched -ne 1 -or $junk.items[0].limit -ne 'review' -or $junk.items[0].category -ne 'Cache') {
         throw 'Installed games, large project files and unverified caches were not separated'
     }
     Write-Host 'PASS    software CLI lists game directories without exposing names or counting caches as program files'

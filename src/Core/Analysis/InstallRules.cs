@@ -13,9 +13,11 @@ internal static class InstallRules
         "XboxGames", "GOG Games", "Riot Games", "游戏", "游戏安装", "单机游戏", "网络游戏");
     private static readonly HashSet<string> Caches = Names("Cache", "Caches", "Cache_Data", "Code Cache",
         "GPUCache", "ShaderCache", "ShaderCaches", "D3DSCache", "webcache", "depotcache", "DownloadCache", "缓存");
-    private static readonly HashSet<string> PrivateAreas = Names("save", "saves", "SaveData", "SaveGames", "Saved", "Saved Games",
-        "userdata", "User Data", "UserDataLocal", "Profiles", "Screenshots", "Configs", "Config", "Backups", "Backup",
-        "存档", "存档备份", "用户数据", "备份", "截图");
+    private static readonly HashSet<string> SaveAreas = Names("save", "saves", "SaveData", "SaveGames", "Saved", "Saved Games",
+        "userdata", "UserDataLocal", "Configs", "Config", "存档", "存档备份", "用户数据");
+    private static readonly HashSet<string> PrivateAreas = Names("User Data", "Profiles", "Screenshots", "Backups", "Backup", "备份", "截图");
+
+    internal static bool IsSaveArea(string name) => SaveAreas.Contains(name);
 
     internal static bool IsAppRoot(string name) => AppRoots.Contains(name);
 
@@ -24,7 +26,7 @@ internal static class InstallRules
         if (Same(name, "steamapps")) return null;
         if (parent.Installation != null) return parent.Installation;
         if (parent.Project.Length != 0 || signals.HasProjectMarker || parent.Area != InstallArea.Program ||
-            parent.ProtectedContent || name.Length == 0 || Caches.Contains(name) || PrivateAreas.Contains(name))
+            parent.ProtectedContent || name.Length == 0 || Caches.Contains(name) || PrivateAreas.Contains(name) || IsSaveArea(name))
             return null;
 
         var directory = Path.GetDirectoryName(path) ?? "";
@@ -54,6 +56,8 @@ internal static class InstallRules
 
     internal static InstallArea Area(string name, FolderContext parent, bool softwareArea)
     {
+        if (softwareArea && (IsSaveArea(name) || parent.Area == InstallArea.UserData && parent.ProtectedContent))
+            return InstallArea.UserData;
         if (parent.Area is InstallArea.Downloads or InstallArea.Cache or InstallArea.Logs) return parent.Area;
         if (!softwareArea) return InstallArea.Program;
         if (Same(name, "DownloadCache") || Same(name, "downloading") || Same(name, "download_cache") ||
@@ -68,15 +72,23 @@ internal static class InstallRules
         Same(extension, ".sav") || Same(extension, ".save") || Same(extension, ".bak") ||
         Same(extension, ".ini") || Same(extension, ".cfg");
 
-    internal static SoftwareRules.KnownItem? Data(FolderContext scope, string extension) => scope.Area switch
+    internal static SoftwareRules.KnownItem? Data(FolderContext scope, string path, string name, string extension) => scope.Area switch
     {
-        _ when IsPrivateFile(extension) => null,
-        InstallArea.Cache => new(Category.Cache, false, "软件缓存目录文件",
-            "位于应用或游戏缓存目录，尚未确认可重建，保留原址。"),
-        InstallArea.Downloads => new(Category.Cache, false, "软件下载缓存",
+        _ when IsPrivateFile(extension) || scope.Area == InstallArea.UserData => null,
+        InstallArea.Cache when scope.Installation != null && Same(Path.GetFileName(Path.GetDirectoryName(path) ?? ""), "GPUCache")
+            && SoftwareRules.ChromiumBlock(name) => new(Category.Cache, Eligibility.Selectable, "图形缓存",
+                "应用或游戏的 GPUCache 缓存块。退出程序后可清理，下次启动可能稍慢。", true),
+        InstallArea.Cache when scope.Installation != null && (Same(extension, ".cache") || Same(extension, ".tmp")
+            || Same(extension, ".bin") && HasSegment(path, "GPUCache")) =>
+            new(Category.Cache, Eligibility.Manual, "软件缓存目录文件",
+                "位于应用或游戏缓存目录，无法确认是否能重建。请退出程序并核对用途，优先移入隔离区。"),
+        InstallArea.Cache => new(Category.Cache, Eligibility.Locked, "软件缓存目录文件",
+            "仅凭缓存目录无法确认文件用途，请在对应软件中管理。"),
+        InstallArea.Downloads => new(Category.Cache, Eligibility.Locked, "软件下载缓存",
             "可能仍在下载或等待更新，请在对应平台管理。"),
         _ when (scope.Installation != null || scope.Area == InstallArea.Logs) && Same(extension, ".log") =>
-            new(Category.Cache, false, "软件日志", "可能正在使用或需要排障，保留原址。"),
+            new(Category.Cache, scope.Installation != null && scope.Area == InstallArea.Logs ? Eligibility.Manual : Eligibility.Locked,
+                "软件日志", "可能仍在写入。退出程序后核对，清理会丢失排障记录。"),
         _ => null
     };
 

@@ -229,17 +229,42 @@ static void CheckSoftware(Fixtures fixtures)
     var art = fixtures.Write(chrome + "f_art.psd", [5, 4]);
     var text = fixtures.Write(chrome + "data_personal.txt", [1, 4]);
     var block = fixtures.Write(chrome + "f_000ace", [9, 4]);
+    var pipKey = new string('a', 56);
+    var tools = new[]
+    {
+        fixtures.Write("SoftwareCases/pip/Cache/http-v2/a/a/a/a/a/" + pipKey + ".body", [2, 1]),
+        fixtures.Write("SoftwareCases/go-build/fe/fe" + new string('c', 62) + "-a", [3, 1]),
+        fixtures.Write("SoftwareCases/.gradle/caches/build-cache-1/" + new string('b', 32), [4, 1]),
+        fixtures.Write("SoftwareCases/.cargo/registry/cache/index.crates.io-1234/sample-2.0.crate", [5, 1]),
+        fixtures.Write("SoftwareCases/AppData/Roaming/Code/Cache/Cache_Data/f_0000ae", [6, 1]),
+        fixtures.Write("SoftwareCases/AppData/Roaming/Cursor/Code Cache/js/123456789abcdef0_0", [7, 1])
+    };
+    var lookalikes = new[]
+    {
+        fixtures.Write("SoftwareCases/pip/Cache/http-v2/xx/" + pipKey + ".body", [8, 1]),
+        fixtures.Write("SoftwareCases/go-build/aa/fe" + new string('c', 62) + "-a", [8, 2]),
+        fixtures.Write("SoftwareCases/.gradle/caches/build-cache-1/notes.txt", [8, 3]),
+        fixtures.Write("SoftwareCases/.cargo/registry/cache/other/info.crate", [8, 4]),
+        fixtures.Write("SoftwareCases/AppData/Roaming/Code/User/settings.json", [8, 5]),
+        fixtures.Write("SoftwareCases/AppData/Roaming/Cursor/GPUCache/custom.jpg", [8, 6]),
+        fixtures.Write("SoftwareCases/backup/AppData/Roaming/Code/GPUCache/data_0", [8, 7]),
+        fixtures.Write("SoftwareCases/Work/source/npm-cache/_cacache/content-v2/sha512/ab/cd/" + new string('d', 124), [8, 8])
+    };
     var self = fixtures.Write("SoftwareCases/.MingCleanUp.Vault/Steam/logs/content_log.previous.txt", [9]);
     var report = new ScanEngine().Scan(new ScanOptions(root), null, default);
+    Require(tools.All(path => Find(report, path) is { RecommendedCache: true, Category: Category.Cache, Eligibility: Eligibility.Selectable }),
+        "recognized pip, Go, Gradle, Cargo, VS Code and Cursor caches");
+    Require(!report.Items.Any(f => lookalikes.Contains(f.Path) && f.Eligibility != Eligibility.Locked),
+        "invalid cache signatures, backup paths and settings stay out of cleanup");
     Require(report.Items.All(x => x.Path != art && x.Path != text || x.Eligibility == Eligibility.Locked), "cache prefixes cannot override source or personal files");
     Require(Find(report, block).Eligibility == Eligibility.Selectable, "known Chromium cache block");
     Require(Find(report, steam).Eligibility == Eligibility.Selectable && Find(report, steam).Reason.Contains("排障"), "Steam old log only");
     Require(report.Items.All(item => item.Path != current), "current Steam log stays out");
     Require(Find(report, shader).Eligibility == Eligibility.Selectable, "Steam shader cache");
     Require(report.Items.All(f => f.Path != gameLog || f.Eligibility == Eligibility.Locked), "client log rule never unlocks installed game files");
-    Require(Find(report, hidden).Eligibility == Eligibility.Locked, "hidden cache remains locked");
+    Require(Find(report, hidden).Eligibility == Eligibility.Locked && Find(report, hidden).Reason.Contains("隐藏属性"), "hidden cache explains its lock");
     Require(Find(report, preRender).Eligibility == Eligibility.Selectable, "Jianying pre-render cache");
-    Require(Find(report, readOnly).Eligibility == Eligibility.Locked, "read-only cache remains locked");
+    Require(Find(report, readOnly).Eligibility == Eligibility.Locked && Find(report, readOnly).Reason.Contains("只读属性"), "read-only cache explains its lock");
     Require(Find(report, presets).Eligibility == Eligibility.Locked, "Jianying presets stay protected");
     Require(Find(report, wps) is { IsPersonal: false, Eligibility: Eligibility.Locked }, "WPS backup stays protected");
     Require(Find(report, vs).Eligibility == Eligibility.Selectable, "Visual Studio component cache");

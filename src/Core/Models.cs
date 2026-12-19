@@ -1,6 +1,6 @@
 namespace MingCleanUp.Core;
 
-public enum Category { Iteration, Personal, Duplicate, Cache, Residue, Large, Software }
+public enum Category { Iteration, Personal, Duplicate, Cache, Residue, Large, Software, Other }
 public enum Eligibility { Locked, Manual, Selectable, Batch }
 
 public sealed record ScanOptions(string Root, int IdleDays = 180, bool Deep = false,

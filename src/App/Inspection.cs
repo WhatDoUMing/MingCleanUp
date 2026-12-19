@@ -27,7 +27,10 @@ public partial class MainWindow
         var keeper = keepers.GetValueOrDefault(file.Group);
         var heading = Cols(-1, 0);
         heading.Put(T(file.Category == Category.Software ? "软件详情" : file.IsDirectory ? "工程目录" : "文件详情", 15.5, Ink, true));
-        heading.Put(locked ? Tag(Caption(file), Sub, "#F2F4F7") :
+        bool canDelete = !file.IsDirectory && !open && MayPick(file);
+        if (canDelete)
+            heading.Put(DeleteFileButton(file, () => Inspect(file, true)), 1);
+        else heading.Put(locked ? Tag(Caption(file), Sub, "#F2F4F7") :
             picked || kept ? Tag(Caption(file)) : Tag(Caption(file), Blue, Sky), 1);
         Add(heading);
         Add(T(Path.GetFileName(file.Path), 16, Ink, true, true).Space(top: 14));
@@ -42,6 +45,8 @@ public partial class MainWindow
         if (!file.IsDirectory && !settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
             links.Children.Add(Button("始终保留", () => Protect(file.Path, true), "Quiet", "\uE72E"));
         Add(links);
+        var protection = !file.IsDirectory && !open && locked ? ProtectionNote(file) : null;
+        if (protection != null) Add(T(protection, 12.5, Sub, wrap: true).Space(bottom: 10));
         Add(Divider().Space(0, 2, 0, 13));
         if (file.Category == Category.Software)
         {
@@ -52,6 +57,10 @@ public partial class MainWindow
             string prefix = file.Path + Path.DirectorySeparatorChar;
             var caches = ItemsFor(ViewId.Cache).Where(x => x.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
             if (caches.Length > 0)
+            {
+                var available = caches.Count(MayPick);
+                Add(T(available > 0 ? $"有 {available:N0} 项可以核对后清理，请先退出对应软件。" :
+                    "已识别的缓存暂时受保护，可打开查看原因。", 12.5, Sub, wrap: true).Space(bottom: 7));
                 Add(Button($"查看缓存与残留    {caches.Length:N0} 项    {Bytes(caches.DistinctBy(x => x.FileId).Sum(x => x.Size))}", () =>
                 {
                     query = prefix;
@@ -59,7 +68,16 @@ public partial class MainWindow
                     sizeFilter = sortMode = 0;
                     focusPath = null;
                     Navigate(ViewId.Cache, false);
-                }).Space(bottom: 8));
+                }, "Solid").Space(bottom: 8));
+            }
+            if (catalog != null)
+                Add(Button("查看软件目录内的文件", () => ShowInventory(prefix)).Space(bottom: 8));
+        }
+        bool explain = !open && page == ViewId.Suggestions;
+        if (explain)
+        {
+            Add(T(file.Label, 13, Ink, true, true));
+            if (file.Reason != protection) Add(T(file.Reason, 12.5, Sub, wrap: true).Space(0, 6, 0, 12));
         }
         if (!open && advice.TryGetValue(file.Path, out var suggestion))
         {
@@ -80,7 +98,7 @@ public partial class MainWindow
         }
         if (file.NeedsKeeper && !open)
         {
-            bool cross = page == ViewId.Personal;
+            bool cross = page is ViewId.Personal or ViewId.Suggestions;
             if (keeper != null)
             {
                 Add(T("会留下", 12, Teal, true));
@@ -112,7 +130,11 @@ public partial class MainWindow
         if (open)
         {
             var toolbar = new WrapPanel().Space(-8, 0, 0, 8);
-            toolbar.Children.Add(Button("返回详情", () => Inspect(file), "Quiet", "\uE72B"));
+            toolbar.Children.Add(Button("返回详情", () =>
+            {
+                if (page == ViewId.Suggestions) Navigate(page, false);
+                else Inspect(file);
+            }, "Quiet", "\uE72B"));
             if (CanKeep(file) && !kept && page != ViewId.Personal)
                 toolbar.Children.Add(Button(keeper == null ? "设为保留件" : "改为保留这份", () => _ = Keep(file), "Quiet"));
             Add(toolbar);
@@ -136,9 +158,13 @@ public partial class MainWindow
                     "\uE890").Space(bottom: 8));
             }
         }
-        Add(Divider().Space(0, 8, 0, 13));
-        Add(T(file.Label, 13, Ink, true, true));
-        Add(T(file.Reason, 12.5, Sub, wrap: true).Space(top: 6));
+        if (!explain || file.Evidence.Length > 0 || file.Project.Length > 0 || file.Inputs.Count > 0 || file.Digest.Length > 0)
+            Add(Divider().Space(0, 8, 0, 13));
+        if (!explain)
+        {
+            Add(T(file.Label, 13, Ink, true, true));
+            if (file.Reason != protection) Add(T(file.Reason, 12.5, Sub, wrap: true).Space(top: 6));
+        }
         if (file.Evidence.Length > 0) Add(T(file.Evidence, 12.5, Sub, wrap: true).Space(top: 6));
         if (!file.IsDirectory && file.Project.Length > 0)
             Add(T("所属工程    " + file.Project, 12, Sub, wrap: true).Space(top: 11));
@@ -258,7 +284,38 @@ public partial class MainWindow
         OpenPanel(reference == null ? "查看图片" : "对照预览", sheet, true);
     }
 
-    async Task LoadPreview(Finding file, Finding? keeper, StackPanel preview, CancellationToken token)
+    string ProtectionNote(Finding file)
+    {
+        if (settings.Published.Contains(file.Path, StringComparer.OrdinalIgnoreCase))
+            return "已设为始终保留。可以在保护清单中解除保护后重新扫描。";
+        if (AgentPlan.PrivateLocation(file)) return "文件所在位置受到保护，无法加入清理清单。";
+        if (file.Category == Category.Iteration && !file.IsPreview) return "源文件、发布件及用途未核实的工程文件受到保护。";
+        if (file.Reason.Contains("核对未完成") || file.Reason.Contains("附加数据流") || file.Reason.Contains("多个硬链接") ||
+            file.Reason.Contains("属性") || file.Reason.Contains("扫描期间")) return file.Reason;
+        if (file.Label == "重建输入") return "这份文件是其他预览的重建依据，需要保留。";
+        if (file.Category == Category.Duplicate && file.Project != "") return "工程可能依赖这条路径，不能只凭内容相同删除文件。";
+        return "此文件受保护，不能清理。请查看下方判定依据。";
+    }
+
+    Button DeleteFileButton(Finding file, Action verify, Action? leave = null)
+    {
+        var needsCheck = NeedsReview(file) && !selected.ContainsKey(file.Path);
+        var button = Button(needsCheck ? "核对并删除" : "删除此文件", () =>
+        {
+            if (op != null || !MayPick(file)) return;
+            if (!selected.TryGetValue(file.Path, out var pick))
+            {
+                if (NeedsReview(file)) { verify(); return; }
+                pick = new Pick(file, keepers.GetValueOrDefault(file.Group), null, keeperProofs.GetValueOrDefault(file.Group));
+            }
+            leave?.Invoke();
+            _ = ReviewSelected(pick);
+        }, "Danger", "\uE74D");
+        button.ToolTip = "仅复核这一份。可移入隔离区，或取消勾选并再次确认永久删除。";
+        return button;
+    }
+
+    async Task LoadPreview(Finding file, Finding? keeper, StackPanel preview, CancellationToken token, Action? leave = null)
     {
         preview.Children.Add(T("正在核验原件…", 13, Sub));
         try
@@ -283,19 +340,27 @@ public partial class MainWindow
                 if (snap.Picture != null || reference.Picture != null) result.Put(Button("放大对照", Zoom, "Quiet", "\uE8A3"), 1);
                 preview.Children.Add(result.Space(bottom: 7));
             }
-            if (MayPick(file) && !selected.ContainsKey(file.Path))
+            if (snap.Proof.Stamp.ProtectedAttributes != 0)
+                preview.Children.Add(T("文件带有只读、隐藏或其他保护属性，不能清理。", 12.5, Warning, wrap: true));
+            else if (MayPick(file) && !selected.ContainsKey(file.Path))
             {
-                string title = file.IsPersonal ? "已核对，加入个人清单" : NeedsReview(file) ?
-                    "确认为预览稿，加入清单" : "加入本次清单";
+                string title = file.IsPersonal && file.Category != Category.Other ? "已核对，加入个人清单" :
+                    NeedsReview(file) && file.IsPreview ? "确认为预览稿，加入清单" :
+                    NeedsReview(file) ? "已核对，加入清单" : "加入本次清单";
                 if (snap.Picture == null && snap.Excerpt == null)
                     preview.Children.Add(Button("定位原件", () => Locate(file.Path)).Space(bottom: 7));
-                preview.Children.Add(Button(title, () =>
+                void Submit(bool single)
                 {
-                    if (token.IsCancellationRequested || !MayPick(file) || keeper != keepers.GetValueOrDefault(file.Group)) return;
-                    selected[file.Path] = new Pick(file, keeper, snap.Proof, reference?.Proof);
+                    if (op != null || token.IsCancellationRequested || !MayPick(file) || keeper != keepers.GetValueOrDefault(file.Group)) return;
+                    var pick = new Pick(file, keeper, snap.Proof, reference?.Proof);
+                    leave?.Invoke();
+                    if (single) { _ = ReviewSelected(pick); return; }
+                    selected[file.Path] = pick;
                     RefreshChecks();
                     Notice("已加入本次清单");
-                }, "Solid").Space(bottom: 8));
+                }
+                preview.Children.Add(Button("已核对，删除此文件", () => Submit(true), "Danger", "\uE74D").Space(bottom: 8));
+                preview.Children.Add(Button(title, () => Submit(false), "Solid").Space(bottom: 8));
             }
         }
         catch (OperationCanceledException) { }

@@ -46,6 +46,8 @@ internal static class AnalysisRules
         ".css", ".md", ".toml", ".ini", ".env", ".yaml", ".yml", ".json");
     private static readonly HashSet<string> ResidueFormats = Names(".tmp", ".dmp", ".crdownload", ".part", ".partial",
         ".download", ".old", ".bak", ".msi", ".msix", ".appinstaller");
+    private static readonly HashSet<string> ManualFormats = Names(".zip", ".7z", ".rar", ".tar", ".gz", ".iso",
+        ".tmp", ".dmp", ".msi", ".msix", ".log", ".cache", ".dat", ".bin", ".m4v", ".m4b", ".ogg", ".opus", ".flv");
 
     private const RegexOptions NameRegex = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
     private static readonly Regex VersionPattern = new(
@@ -64,6 +66,7 @@ internal static class AnalysisRules
         var restricted = parent.Restricted || hardRestricted || InstallRules.IsAppRoot(name)
             || SoftwareAreas.Contains(name) || software != SoftwareKind.None;
         var protectedContent = parent.ProtectedContent || SourceAreas.Contains(name) || BackupAreas.Contains(name)
+            || InstallRules.IsSaveArea(name) || Same(name, "Profiles") && !HasSegment(path, "Firefox")
             || PublishedAreas.Contains(name) || ProtectedName.IsMatch(name);
         var container = protectedContent || PersonalAreas.Contains(name) || BuildAreas.Contains(name) || OutputAreas.Contains(name);
         var installation = hardRestricted || container && parent.Installation == null
@@ -104,11 +107,14 @@ internal static class AnalysisRules
         var ordinary = IsOrdinary(attributes, stamp);
         var safe = !scope.Restricted && ordinary;
         if (!scope.HardRestricted && (SoftwareRules.Classify(path, name, extension, scope.Software)
-            ?? InstallRules.Data(scope, extension)) is { } software)
+            ?? InstallRules.Data(scope, path, name, extension)) is { } software)
         {
-            var eligible = ordinary && software.CanSelect && !protectedFile;
-            return Create(path, stamp, software.Category, eligible ? Eligibility.Selectable : Eligibility.Locked,
-                software.Label, software.Reason) with { Group = "cache:" + (Path.GetDirectoryName(path) ?? path) };
+            var level = ordinary && !protectedFile ? software.Level : Eligibility.Locked;
+            return Create(path, stamp, software.Category, level, software.Label, software.Reason) with
+            {
+                Group = "cache:" + (Path.GetDirectoryName(path) ?? path),
+                RecommendedCache = level == Eligibility.Selectable && software.Recommend
+            };
         }
         if (scope.Installation != null || scope.Area != InstallArea.Program)
             return null;
@@ -149,7 +155,8 @@ internal static class AnalysisRules
             && CacheReason(path, name, extension, scope) is { } cache)
         {
             return Create(path, stamp, Category.Cache, safe ? Eligibility.Selectable : Eligibility.Locked,
-                "可重建的缓存子项", cache) with { Project = project, Group = "cache:" + (Path.GetDirectoryName(path) ?? path) };
+                "可重建的缓存子项", cache) with
+                { Project = project, Group = "cache:" + (Path.GetDirectoryName(path) ?? path), RecommendedCache = safe };
         }
 
         if (!scope.Restricted && !scope.ProtectedContent && scope.Build
@@ -161,11 +168,29 @@ internal static class AnalysisRules
         }
 
         if (!scope.Restricted && !scope.ProtectedContent && ResidueFormats.Contains(extension))
-            return Create(path, stamp, Category.Residue, Eligibility.Locked, "疑似残留", "后缀符合临时文件、安装器或备份线索。") with { Project = project };
+        {
+            var manual = safe && !protectedFile && !scope.Build && ManualFormats.Contains(extension);
+            return Create(path, stamp, Category.Residue, manual ? Eligibility.Manual : Eligibility.Locked, "疑似残留",
+                manual ? "可能是临时文件、故障转储或安装包。确认没有正在使用它的程序，再决定是否清理。"
+                    : "可能是备份、未完成的下载或受保护文件，不能仅凭后缀清理。") with { Project = project };
+        }
 
-        return stamp.Size >= largeBytes
-            ? Create(path, stamp, Category.Large, Eligibility.Locked, "大文件", "达到体积筛选值。") with { Project = project, IsPersonal = person }
-            : null;
+        if (stamp.Size < largeBytes) return null;
+        var canReview = safe && !protectedFile && CanReviewFile(name, scope);
+        return Create(path, stamp, Category.Large, canReview ? Eligibility.Manual : Eligibility.Locked, "大文件",
+            canReview ? "占用较大。请核对文件用途和备份，确认不再需要后再清理。"
+                : "达到体积筛选值，可能是工程依赖、程序文件或受保护内容，仅供定位。")
+            with { Project = project, IsPersonal = person };
+    }
+
+    internal static bool CanReviewFile(string name, FolderContext scope)
+    {
+        if (scope.Restricted || scope.ProtectedContent || scope.Build || scope.Installation != null ||
+            scope.Project.Length > 0 || scope.Series.Length > 0 || scope.Area != InstallArea.Program)
+            return false;
+        var ext = Path.GetExtension(name);
+        return (ManualFormats.Contains(ext) || OfficeFormats.Contains(ext) || PersonalFormats.Contains(ext) ||
+            PreviewFormats.Contains(ext)) && !ProtectedName.IsMatch(Path.GetFileNameWithoutExtension(name));
     }
 
     internal static bool CanCheckDuplicate(string name, FileStamp stamp, FileAttributes attributes, FolderContext scope, Finding? finding)

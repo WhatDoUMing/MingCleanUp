@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using MingCleanUp.Core;
 using MingCleanUp.Services;
 using static MingCleanUp.Visuals;
 
@@ -18,13 +19,15 @@ public partial class MainWindow
         public string Suggestion => Advice == null ? "" : $"{(Advice.Shared ? "同类" : "单项")}    {TierName(Advice.Tier)}";
     }
 
-    void ShowInventory()
+    void ShowInventory() => ShowInventory("");
+
+    void ShowInventory(string initialPath)
     {
-        if (catalog is not { } snapshot || report == null) return;
+        if (catalog is not { } snapshot || report is not { } scan) return;
         const int pageSize = 80;
         var groups = snapshot.Groups.OrderByDescending(g => g.Count).ToArray();
         var groupInfo = groups.ToDictionary(g => g.Id);
-        var candidates = report.Items.DistinctBy(f => f.Path).ToDictionary(f => f.Path, StringComparer.Ordinal);
+        var candidates = scan.Items.DistinctBy(f => f.Path).ToDictionary(f => f.Path, StringComparer.Ordinal);
         var root = Rows(0, 0, -1, 0);
         var totals = T("", 12.5, Sub, wrap: true);
         root.Put(totals.Space(bottom: 13));
@@ -42,7 +45,7 @@ public partial class MainWindow
             SelectedIndex = 0, Width = 126, Padding = new Thickness(8, 6, 8, 6)
         }.Space(left: 10), 1);
         AutomationProperties.SetName(order, "全量清单排序");
-        var field = filter.Put(new TextBox { Padding = new Thickness(8, 4, 8, 4),
+        var field = filter.Put(new TextBox { Text = initialPath, Padding = new Thickness(8, 4, 8, 4),
             VerticalContentAlignment = VerticalAlignment.Center }.Space(10), 2);
         AutomationProperties.SetName(field, "搜索全量清单");
         var find = filter.Put(Button("搜索路径", null, "Action", "\uE721").Space(8), 3);
@@ -66,8 +69,16 @@ public partial class MainWindow
         var previous = bottom.Put(Button("上一页", null), 1);
         var next = bottom.Put(Button("下一页", null).Space(8), 2);
         root.Put(bottom.Space(top: 11), 0, 3);
+        CancellationTokenSource? preview = null;
+        void StopPreview()
+        {
+            preview?.Cancel();
+            preview?.Dispose();
+            preview = null;
+        }
         void Detail()
         {
+            StopPreview();
             if (list.SelectedItem is not InventoryLine line)
             {
                 panel.Content = T("没有匹配的文件", 13, Muted);
@@ -90,17 +101,47 @@ public partial class MainWindow
                 info.Children.Add(T($"版本 {row.Version}    {versionNote}    {timeNote}", 12.5, Sub, wrap: true).Space(top: 5));
             }
             if (row.Alias) info.Children.Add(T("硬链接别名，空间不会重复计入。", 12, Sub, wrap: true).Space(top: 5));
+            void Leave() => Window.GetWindow(list)?.Close();
+            void Verify(Finding target)
+            {
+                StopPreview();
+                preview = new CancellationTokenSource();
+                var view = Stack(Button("返回详情", Detail, "Quiet", "\uE72B").Space(bottom: 8),
+                    T(line.Name, 15, Ink, true, true), T(row.Path, 12.5, Sub, wrap: true).Space(0, 5, 0, 9),
+                    T(target.Reason, 12.5, Sub, wrap: true).Space(bottom: 12));
+                var body = Stack();
+                view.Children.Add(body);
+                panel.Content = view;
+                panel.ScrollToTop();
+                _ = LoadPreview(target, keepers.GetValueOrDefault(target.Group), body, preview.Token, Leave);
+            }
+            var file = candidates.GetValueOrDefault(row.Path) ?? selected.GetValueOrDefault(row.Path)?.File;
+            if (file != null && MayPick(file))
+                info.Children.Add(DeleteFileButton(file, () => Verify(file), Leave).Space(top: 12));
+            else if (file == null && row.CanReview)
+                info.Children.Add(Button("核对并删除", () =>
+                {
+                    try { Verify(snapshot.ManualFile(scan, row)); }
+                    catch (Exception ex) { info.Children.Add(T(ex.Message, 12.5, Warning, wrap: true)); }
+                }, "Danger", "\uE74D").Space(top: 12));
+            if (selected.ContainsKey(row.Path))
+                info.Children.Add(Button("从清单移除", () =>
+                {
+                    selected.Remove(row.Path);
+                    RefreshChecks();
+                    Detail();
+                }).Space(top: 8));
             if (line.Advice != null)
             {
                 info.Children.Add(Divider().Space(0, 14, 0, 14));
                 info.Children.Add(AdviceDetails(line.Advice));
             }
-            if (candidates.TryGetValue(row.Path, out var file))
+            if (file != null && file.Category != Category.Other)
             {
                 info.Children.Add(T("本地判定    " + Caption(file), 12.5, Sub).Space(top: 15));
                 info.Children.Add(Button("查看文件详情", () =>
                 {
-                    Window.GetWindow(list)?.Close();
+                    Leave();
                     resultTab = ResultTab.All;
                     query = selectedGroup = "";
                     sizeFilter = sortMode = 0;
@@ -110,7 +151,8 @@ public partial class MainWindow
             }
             else
             {
-                info.Children.Add(T("未列入本地清理候选，仅供查看和定位。", 12.5, Sub, wrap: true).Space(top: 14));
+                info.Children.Add(T(row.CanReview ? "可手动核对这一份，不会自动推荐或批量选中。" :
+                    "未列入本地清理候选，程序本体、受保护内容或用途不明的文件仅供定位。", 12.5, Sub, wrap: true).Space(top: 14));
                 info.Children.Add(Button("定位", () => Locate(row.Path)).Space(top: 10));
             }
             panel.Content = info;
@@ -119,7 +161,7 @@ public partial class MainWindow
 
         long offset = 0;
         int request = 0;
-        string searchTerm = "";
+        string searchTerm = initialPath;
         IReadOnlyList<InventoryRow> files = [];
         void Refresh()
         {
@@ -172,12 +214,13 @@ public partial class MainWindow
         };
         field.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = ReadPage(0, true); } };
         list.SelectionChanged += (_, _) => Detail();
-        AdviceChanged += Refresh;
+        void UpdateHints() { if (preview == null) Refresh(); }
+        AdviceChanged += UpdateHints;
         try
         {
             _ = ReadPage(0);
             OpenPanel("全量清单", root, true, minWidth: 760);
         }
-        finally { request++; AdviceChanged -= Refresh; }
+        finally { request++; StopPreview(); AdviceChanged -= UpdateHints; }
     }
 }

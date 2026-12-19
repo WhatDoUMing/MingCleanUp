@@ -130,7 +130,7 @@ public partial class MainWindow : Window
         ViewId.Software => Category.Software,
         ViewId.Personal => Category.Personal,
         ViewId.Duplicates => Category.Duplicate,
-        ViewId.Cache => Category.Cache,
+        ViewId.Cache or ViewId.Suggestions => Category.Cache,
         _ => throw new ArgumentOutOfRangeException(nameof(view))
     };
 
@@ -144,14 +144,15 @@ public partial class MainWindow : Window
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
 
-    static bool IsCategory(ViewId view) => Categories.Contains(view);
+    static bool IsCategory(ViewId view) => view == ViewId.Suggestions || Categories.Contains(view);
 
-    IEnumerable<Finding> ItemsFor(ViewId view) => report?.Items.Where(x =>
+    IEnumerable<Finding> ItemsFor(ViewId view) => view == ViewId.Suggestions ? suggestions.Keys : report?.Items.Where(x =>
         ViewOf(x.Category) == view || view == ViewId.Personal && x.IsPersonal && x.Eligibility == Eligibility.Manual) ?? [];
 
     static (string Title, string Icon) NavLabel(ViewId view) => view switch
     {
         ViewId.Home => ("空间概览", "\uE80F"),
+        ViewId.Suggestions => ("清理建议", "\uE945"),
         ViewId.Settings => ("扫描设置", "\uE713"),
         ViewId.Protected => ("保护清单", "\uEA18"),
         ViewId.Vault => ("隔离区", "\uE7B8"),
@@ -177,7 +178,13 @@ public partial class MainWindow : Window
                 if (IsCategory(view))
                     badges[view] = bar.Put(Num("", 11.5, Sub, false), 2);
             }
-            else btn.ToolTip = title;
+            else
+            {
+                btn.ToolTip = title;
+                btn.Padding = new Thickness(5, 0, 5, 0);
+                btn.Height = 36;
+                btn.Margin = new Thickness(0, 1, 0, 1);
+            }
             btn.Content = bar;
             nav.Add(view, btn);
             (bottom ? LowerMenu : Menu).Children.Add(btn);
@@ -188,6 +195,7 @@ public partial class MainWindow : Window
             else Menu.Children.Add(Divider().Space(6, 10, 6, 10));
         }
         Add(ViewId.Home);
+        Add(ViewId.Suggestions);
         Section("分析结果");
         foreach (var id in Categories) Add(id);
         Section("文件管理");
@@ -205,7 +213,7 @@ public partial class MainWindow : Window
             btn.Foreground = Brush(view == page ? "#285ECD" : "#414A59");
             btn.FontWeight = view == page ? FontWeights.SemiBold : FontWeights.Normal;
             if (badges.TryGetValue(view, out var badge))
-                badge.Text = report == null ? "" : ItemsFor(view).Count().ToString("N0");
+                badge.Text = report == null ? "" : (view == ViewId.Suggestions ? recommendedCount : ItemsFor(view).Count()).ToString("N0");
         }
     }
 
@@ -215,11 +223,14 @@ public partial class MainWindow : Window
         navigating = true;
         try
         {
-            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = ""; selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; resultTab = ResultTab.All; }
+            if (reset) { toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; query = sourceFilter = selectedGroup = ""; focusPath = null; sortMode = sizeFilter = 0; resultTab = ResultTab.All; }
             search = null;
+            suggestionCard = null;
             scopeButton = null;
             ClearInspection();
             page = next;
+            if (page == ViewId.Suggestions && report != null && !suggestions.ContainsValue(resultTab))
+                resultTab = DefaultSuggestionTab();
             UpdateBadges();
             Tools.Children.Clear();
             Body.Children.Clear();
@@ -363,12 +374,13 @@ public partial class MainWindow : Window
             source.Token.ThrowIfCancellationRequested();
             var delta = store.Record(next, string.Join("|", excluded.Order(StringComparer.OrdinalIgnoreCase)));
             InvalidateReport();
-            query = selectedGroup = "";
+            query = sourceFilter = selectedGroup = "";
             focusPath = null;
             resultTab = ResultTab.All;
             sizeFilter = 0;
             scannedDeep = options.Deep;
             report = next;
+            RefreshSuggestions();
             catalog = created;
             created = null;
             changed = true;
@@ -412,7 +424,7 @@ public partial class MainWindow : Window
     void RefreshTray()
     {
         Tray.Child = null;
-        Tray.Visibility = selected.Count == 0 && !IsCategory(page) ? Visibility.Collapsed : Visibility.Visible;
+        Tray.Visibility = selected.Count == 0 && (rows == null || page == ViewId.Software) ? Visibility.Collapsed : Visibility.Visible;
         if (Tray.Visibility != Visibility.Visible) return;
         int outside = selected.Values.Count(p => !visible.Contains(p.File.Path));
         var line = Cols(-1, 0, 0);
@@ -422,7 +434,8 @@ public partial class MainWindow : Window
         line.Put(text);
         var clear = line.Put(Button("清空选择", () => { selected.Clear(); RefreshChecks(); }, "Quiet"), 1);
         clear.IsEnabled = selected.Count > 0;
-        var review = line.Put(Button("复核清单", () => _ = ReviewSelected(), "Solid", "\uE73A").Space(16), 2);
+        var review = line.Put(Button("清理所选", () => _ = ReviewSelected(), "Solid", "\uE74D").Space(16), 2);
+        review.ToolTip = "复核清单，选择移入隔离区或永久删除";
         review.Height = 39;
         review.IsEnabled = selected.Count > 0;
         Tray.Child = line;

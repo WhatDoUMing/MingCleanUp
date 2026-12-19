@@ -75,6 +75,7 @@ public partial class MainWindow
         review = null;
         analysisFailure = null;
         advice.Clear();
+        RefreshSuggestions();
         if (closeCatalog)
         {
             catalog?.Dispose();
@@ -99,12 +100,13 @@ public partial class MainWindow
     void UpdateAdvice()
     {
         advice.Clear();
-        if (catalog == null || review?.Complete != true || report == null) return;
-        foreach (var f in report.Items)
+        if (catalog != null && review?.Complete == true && report != null)
         {
-            if (!IsKept(f) && catalog.Display.TryGetValue(f.Path, out var row) && review.For(row) is { } item)
-                advice[f.Path] = item;
+            foreach (var f in report.Items)
+                if (!IsKept(f) && catalog.Display.TryGetValue(f.Path, out var row) && review.For(row) is { } item)
+                    advice[f.Path] = item;
         }
+        RefreshSuggestions();
     }
 
     async Task StartAnalysis()
@@ -161,8 +163,15 @@ public partial class MainWindow
     void DisplayReview()
     {
         UpdateAdvice();
+        UpdateBadges();
         RefreshAgentBar();
-        if (rows != null)
+        if (op == null && report != null && page == ViewId.Home && suggestionCard != null)
+            suggestionCard.Child = SuggestionContent();
+        if (op == null && page == ViewId.Suggestions && !previewOpen)
+        {
+            Navigate(page, false);
+        }
+        else if (rows != null)
         {
             foreach (var row in rows.Items.OfType<ResultLine>()) row.Update();
             UpdateCounts();

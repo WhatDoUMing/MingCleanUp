@@ -41,6 +41,8 @@ public sealed class ScanEngine
         private readonly ScanReport report = new() { Root = DiskGuard.Normalize(options.Root) };
         private readonly DateTime idleBefore = DateTime.UtcNow.AddDays(-options.IdleDays);
         private readonly HashSet<string> exclusions = new((options.Exclusions ?? []).Select(DiskGuard.Normalize), StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> rebuildInputs = approvedPreviews.Values.SelectMany(record => record.Inputs)
+            .Select(input => input.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<ulong> fileIds = [];
         private readonly HashSet<Guid> extendedIds = [];
         private ulong volume;
@@ -266,6 +268,8 @@ public sealed class ScanEngine
                 frame.LatestWrite = stamp.ModifiedUtc;
 
             var result = Classify(path, entry.Name, stamp, entry.Attributes, frame.Scope, idleBefore, options.LargeBytes);
+            if (result is { Eligibility: Eligibility.Locked } && !IsOrdinary(entry.Attributes, stamp))
+                result = result with { Reason = ProtectedReason(stamp, (uint)entry.Attributes) };
             bool installed = result == null && frame.Scope.Installation != null && frame.Scope.Area == InstallArea.Program
                 && !InstallRules.IsPrivateFile(Path.GetExtension(entry.Name));
             if (installed && added)
@@ -277,8 +281,14 @@ public sealed class ScanEngine
             if (inventory != null)
             {
                 if (frame.Scope.HardRestricted) inventory.Exclude();
-                else inventory.Observe(path, stamp.Size, stamp.ModifiedUtc, frame.Scope.Project, result, !added,
-                    frame.Scope.ProtectedContent || frame.Scope.Restricted || !IsOrdinary(entry.Attributes, stamp), installed);
+                else
+                {
+                    var restricted = frame.Scope.ProtectedContent || frame.Scope.Restricted ||
+                        !IsOrdinary(entry.Attributes, stamp) || rebuildInputs.Contains(path);
+                    var manual = result == null && added && !restricted && CanReviewFile(entry.Name, frame.Scope);
+                    inventory.Observe(path, stamp.Size, stamp.ModifiedUtc, frame.Scope.Project, result, !added,
+                        restricted, installed, manual ? stamp.FileId : "");
+                }
             }
             if (result is not null)
                 AddFinding(result);
@@ -357,12 +367,19 @@ public sealed class ScanEngine
             bucket.Add(item, item.Eligibility == Eligibility.Locked ? item.Size : item.Size | 1L << 62);
         }
 
+        private static string ProtectedReason(FileStamp stamp, uint attributes)
+        {
+            if (stamp.Links != 1) return "同一文件有多个硬链接，其他位置可能仍在使用。";
+            if (stamp.HasStreams) return "文件含附加数据流，不能完整核对，保留原件。";
+            if ((attributes & (uint)FileAttributes.ReadOnly) != 0) return "文件本身设置了只读属性，保留原件。";
+            if ((attributes & (uint)FileAttributes.Hidden) != 0) return "文件带有隐藏属性，保留原件。";
+            return "系统、设备或加密文件受保护。";
+        }
+
         private void CheckEligibility(List<Finding> items)
         {
             var incompleteIteration = findings.TryGetValue(Category.Iteration, out var iteration) && iteration.Omitted != 0;
             var uncertainGroups = new HashSet<string>(StringComparer.Ordinal);
-            var rebuildInputs = approvedPreviews.Values.SelectMany(record => record.Inputs)
-                .Select(input => input.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < items.Count; index++)
             {
                 token.ThrowIfCancellationRequested();
@@ -383,7 +400,9 @@ public sealed class ScanEngine
                     {
                         if (item.NeedsKeeper)
                             uncertainGroups.Add(item.Group);
-                        items[index] = item with { Eligibility = Eligibility.Locked, Reason = item.Reason + " 文件已变化、受保护、有多个硬链接或含附加数据流。" };
+                        items[index] = item with { Eligibility = Eligibility.Locked, Reason =
+                            stamp.HasStreams || stamp.Links != 1 || stamp.ProtectedAttributes != 0
+                                ? ProtectedReason(stamp, stamp.ProtectedAttributes) : "扫描期间文件已变化，请重新扫描。" };
                     }
                 }
                 catch (Exception e) when (IsReadError(e))

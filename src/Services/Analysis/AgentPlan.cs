@@ -23,7 +23,7 @@ public static partial class AgentPlan
         ".vhd .vhdx .vmdk .psb .kra .aep .prproj .aseprite .spv .foz .toc .dxvk-cache .render .prerender").Split(' '));
 
     // Only fixed labels are allowed through. Reasons, evidence, hashes and project paths stay local.
-    internal static string Kind(Finding f) => f.Label switch
+    public static string Kind(Finding f) => f.Label switch
     {
         "可重建的缓存子项" when f.Reason.StartsWith("Python ", StringComparison.Ordinal) => "Python 字节码缓存",
         "可重建的缓存子项" when f.Reason.StartsWith("pytest ", StringComparison.Ordinal) => "pytest 测试状态",
@@ -32,7 +32,9 @@ public static partial class AgentPlan
         "久未修改的个人资料" or "工程构建产物" or "重建输入" or "疑似残留" or "大文件" or "大型工程" or
         "久未修改的工程" or "内容相同的文件" or "Steam 历史日志" or "Steam 着色器缓存" or "剪映预设" or
         "游戏目录" or "应用目录" or "软件日志" or "软件缓存目录文件" or "软件下载缓存" or
-        "剪映预渲染缓存" or "WPS 恢复备份" or "Visual Studio 组件缓存" or "浏览器磁盘缓存" => f.Label,
+        "剪映预渲染缓存" or "WPS 恢复备份" or "Visual Studio 组件缓存" or "浏览器磁盘缓存" or
+        "Firefox 网页缓存" or "npm 下载缓存" or "图形缓存" or "pip 下载缓存" or "Go 编译缓存" or
+        "Gradle 构建缓存" or "Cargo 下载缓存" or "VS Code 界面缓存" or "Cursor 界面缓存" => f.Label,
         _ => "用途未确认"
     };
 
@@ -49,9 +51,11 @@ public static partial class AgentPlan
             System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public static bool PrivateLocation(Finding file)
+    public static bool PrivateLocation(Finding file) => PrivateLocation(file.Path);
+
+    internal static bool PrivateLocation(string path)
     {
-        try { return Protection.IsBlocked(file.Path, []); }
+        try { return Protection.IsBlocked(path, []); }
         catch (IOException) { return true; }
     }
 
@@ -61,7 +65,7 @@ public static partial class AgentPlan
             string.Equals(file.Path, keeper?.Path, StringComparison.OrdinalIgnoreCase)) return AdviceTier.Keep;
         if (file.IsPersonal || file.NeedsKeeper && keeper == null) return AdviceTier.Review;
         if (file.Category == Category.Cache && file.Eligibility == Eligibility.Selectable &&
-            file.Label is "可重建的缓存子项" or "Steam 着色器缓存" or "剪映预渲染缓存" or "Visual Studio 组件缓存" or "浏览器磁盘缓存")
+            (file.RecommendedCache || file.Label is "可重建的缓存子项" or "Steam 着色器缓存" or "剪映预渲染缓存" or "Visual Studio 组件缓存" or "浏览器磁盘缓存"))
             return AdviceTier.Rebuild;
         if (file.Category == Category.Iteration && file.Eligibility == Eligibility.Batch && file.IsPreview && file.Inputs.Count > 0)
             return AdviceTier.Rebuild;

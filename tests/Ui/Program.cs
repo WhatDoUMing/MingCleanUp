@@ -275,6 +275,7 @@ internal static partial class Program
             await ProjectView(root, project, fakeAgent);
             await ManyFiles(root, fakeAgent);
             await SoftwareView(root, fakeAgent);
+            await CleanupWalkthrough(root, fakeAgent);
             await Preinstalled(root, testVault);
         }
         finally

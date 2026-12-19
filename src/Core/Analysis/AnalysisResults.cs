@@ -4,6 +4,7 @@ public sealed record ScanGap(string Path, string Reason);
 
 public sealed partial class ScanReport
 {
+    internal HashSet<Finding> ManualFiles { get; } = new(ReferenceEqualityComparer.Instance);
     public string CoverageId { get; internal set; } = "";
     public long VolumeCapacityBytes { get; internal set; }
     public long VolumeAvailableBytes { get; internal set; }
@@ -26,6 +27,7 @@ public sealed record VerifiedPreviewInput(string Path, string Sha256);
 
 public sealed partial record Finding
 {
+    public bool RecommendedCache { get => field && Category == Category.Cache && Eligibility == Eligibility.Selectable; init; }
     public bool IsDirectory { get; init; }
     public bool IsGame { get; init; }
     public IReadOnlyList<VerifiedPreviewInput> InputEvidence { get; init; } = [];

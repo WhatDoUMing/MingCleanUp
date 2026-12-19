@@ -54,7 +54,8 @@ internal static partial class Program
             software.Sum(f => f.Size) == expected && software.Single(f => f.Path == Path.Join(root, game)).Size == 6 * MiB,
             "five installations exclude game saves, caches, downloads, logs and nested game libraries");
         Check(caches[shader].Eligibility == Eligibility.Selectable &&
-            new[] { cache, log, download }.All(path => caches[path].Eligibility == Eligibility.Locked) &&
+            new[] { cache, log }.All(path => caches[path].Eligibility == Eligibility.Manual) &&
+            caches[download].Eligibility == Eligibility.Locked &&
             report.Items.All(f => f.Path != save && f.Path != package && f.Path != client) &&
             report.Items.Any(f => f.Path == data && f.Category == Category.Large && f.Project.EndsWith("制作中")) &&
             report.Items.Any(f => f.Label == "工程构建产物" && f.Path.EndsWith("preview.exe")),
@@ -91,7 +92,7 @@ internal static partial class Program
         Check(subset.Items.Single() is { Category: Category.Software, IsGame: true, Size: 6 * MiB } &&
             subset.Items[0].Path == subset.Root, "partial game scan only reports the selected subtree");
         var cacheOnly = new ScanEngine().Scan(new ScanOptions(Path.GetDirectoryName(cache)!, LargeBytes: 1), null, default);
-        Check(cacheOnly.Items.Single() is { Category: Category.Cache, Eligibility: Eligibility.Locked },
+        Check(cacheOnly.Items.Single() is { Category: Category.Cache, Eligibility: Eligibility.Manual, RecommendedCache: false },
             "scanning only a cache does not invent a second application");
     }
 }

@@ -111,7 +111,8 @@ public sealed class ReviewPlan
 
         FileProof Match(Finding item)
         {
-            if (!members.Contains(item)) throw new InvalidOperationException("数据来自另一份报告");
+            if (!(item.Category == Category.Other ? scan.ManualFiles.Contains(item) : members.Contains(item)))
+                throw new InvalidOperationException("数据来自另一份报告");
             FileProof proof = Get(item.Path);
             if (proof.Stamp.FileId != item.FileId || proof.Stamp.Size != item.Size ||
                 proof.Stamp.ModifiedUtc != item.ModifiedUtc ||
@@ -125,9 +126,11 @@ public sealed class ReviewPlan
             token.ThrowIfCancellationRequested();
             var item = pick.File;
             if (item.Eligibility is not (Eligibility.Manual or Eligibility.Selectable or Eligibility.Batch) ||
-                item.IsDirectory || item.Category is Category.Large or Category.Software || Protection.IsBlocked(item.Path, blocked))
+                item.IsDirectory || item.Category == Category.Software || Protection.IsBlocked(item.Path, blocked) ||
+                (item.Category is Category.Large or Category.Other && item.Eligibility != Eligibility.Manual))
                 throw new IOException("清单中含受保护的项目");
             var source = Match(item);
+            if (source.Stamp.ProtectedAttributes != 0) throw new IOException("只读、隐藏、加密或系统文件受保护");
             if (!targets.Add(source.Stamp.FileId)) throw new IOException("同一个对象只能选择一次");
             if ((item.Eligibility == Eligibility.Manual || item.IsPersonal || item.Category == Category.Personal) &&
                 source != pick.ReviewedSource)

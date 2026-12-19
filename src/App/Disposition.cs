@@ -33,12 +33,13 @@ public partial class MainWindow
         return (detail, bar);
     }
 
-    async Task ReviewSelected()
+    async Task ReviewSelected(Pick? only = null)
     {
-        if (op != null || report == null || selected.Count == 0) return;
+        if (op != null || report == null || only == null && selected.Count == 0) return;
         var scan = report;
-        var picks = selected.Values.ToArray();
-        var hidden = picks.Where(p => !visible.Contains(p.File.Path)).Select(p => p.File.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Pick[] picks = only == null ? selected.Values.ToArray() : [only];
+        var hidden = picks.Where(p => only == null && !visible.Contains(p.File.Path)).Select(p => p.File.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int others = only == null ? 0 : selected.Keys.Count(p => !p.Equals(only.File.Path, StringComparison.OrdinalIgnoreCase));
         var paths = ProtectionPaths();
         var source = Begin("正在复核", "核验原件、保留件和重建输入，可随时取消。");
         var (detail, bar) = OperationView(source, $"正在核对 {picks.Length:N0} 份文件", picks.Length);
@@ -56,7 +57,10 @@ public partial class MainWindow
             var plan = await Task.Run(() => ReviewPlan.Build(scan, picks, paths, source.Token, progress));
             source.Token.ThrowIfCancellationRequested();
             var items = plan.Items.Select(x => new ReviewRow(x.Id, x.Source.Path, x.Source.Stamp.Size,
-                x.Finding.Label + "\n" + x.Finding.Reason, x.Keeper?.Path ?? "", hidden.Contains(x.Source.Path), x.Finding.IsPersonal)).ToArray();
+                x.Finding.Label + "\n" + x.Finding.Reason +
+                (advice.TryGetValue(x.Source.Path, out var a) ? $"\n{a.Provider} {TierName(a.Tier)}    {a.Reason}" : "") +
+                (others > 0 ? $"\n只处理这一份。执行后另外 {others} 项勾选会清空，文件留在原处。" : ""),
+                x.Keeper?.Path ?? "", hidden.Contains(x.Source.Path), x.Finding.IsPersonal)).ToArray();
             var review = new ReviewDialog(items, store.DirectoryPath, isolationFolder: service.ArchiveDirectory(scan.Root)) { Owner = this };
             if (review.ShowDialog() != true) return;
             bool isolate = review.UseIsolation;

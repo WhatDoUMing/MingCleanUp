@@ -69,26 +69,28 @@ public partial class MainWindow
         if (settings.Published.Contains(f.Path, StringComparer.OrdinalIgnoreCase)) return "已保护";
         if (f.Category == Category.Software) return f.IsGame ? "游戏" : "应用";
         if (settings.Locked(f)) return f.Category == Category.Iteration ? "保留" : "只读";
+        if (IsRecommended(f)) return "推荐清理";
+        if (f.NeedsKeeper && !keepers.ContainsKey(f.Group)) return "待指定保留件";
         if (f.IsPersonal) return "逐件核对";
         if (f.Eligibility == Eligibility.Batch) return "可重建";
         if (NeedsReview(f)) return "待核对";
-        if (f.NeedsKeeper && !keepers.ContainsKey(f.Group)) return "待指定保留件";
         return "可选择";
     }
 
     internal sealed class ResultLine(MainWindow owner, Finding file) : INotifyPropertyChanged
     {
         public Finding File => file;
-        public string Name { get; } = file.Category == Category.Iteration ?
+        public string Name { get; } = owner.BySource ? CacheTitle(file) : file.Category == Category.Iteration ?
             Path.GetFileName(Path.GetDirectoryName(file.Path)) + "    " + Path.GetFileName(file.Path) : Path.GetFileName(file.Path);
-        public string Parent { get; } = (file.Category == Category.Software ? "" : file.IsDirectory ? "工程目录    " : file.Category == Category.Large ? "大文件    " : "") +
+        public string Parent { get; } = (owner.BySource ? Path.GetFileName(file.Path) + "    " : owner.page == ViewId.Suggestions ? file.Label + "    " :
+            file.Category == Category.Software ? "" : file.IsDirectory ? "工程目录    " : file.Category == Category.Large ? "大文件    " : "") +
             (Path.GetDirectoryName(file.Path) ?? file.Path);
         public string Space { get; } = Bytes(file.Size);
         public string State => owner.Caption(file);
         public string Suggestion => owner.advice.TryGetValue(file.Path, out var item) ? "AI " + TierName(item.Tier) : "";
         public string? Summary => owner.advice.GetValueOrDefault(file.Path)?.Reason;
         bool Chosen => owner.selected.ContainsKey(file.Path);
-        public Brush Color => Brush(Chosen || owner.IsKept(file) ? Teal : owner.settings.Locked(file) ? Muted : Blue);
+        public Brush Color => Brush(Chosen || owner.IsKept(file) || owner.IsRecommended(file) ? Teal : owner.settings.Locked(file) ? Muted : Blue);
         public bool CanToggle => Chosen || owner.MayPick(file);
         public string ToggleDescription => (Chosen ? "从清单移除" : !CanToggle ? State :
             owner.NeedsReview(file) ? "逐件核对" : "加入清单") + "    " + Name;
@@ -106,7 +108,8 @@ public partial class MainWindow
     {
         Synopsis.Text = page switch
         {
-            ViewId.Projects => "按工程对照多版预览。工程目录和大文件只供查看，源文件与发布件始终保留。",
+            ViewId.Suggestions => report == null ? "扫描后查看推荐清理项及其依据。" : SuggestionNote(),
+            ViewId.Projects => "按工程核对预览和大文件。工程目录、源文件和发布件受保护。",
             ViewId.Software => "查看应用和游戏本体，已识别的缓存与日志另计。",
             ViewId.Duplicates => "完整内容一致的文件按组展示。每组需指定一份保留件。",
             ViewId.Personal => "仅根据修改日期筛选。打开原件核对后，可以逐件加入清单。",
@@ -117,12 +120,14 @@ public partial class MainWindow
         if (results.Length == 0)
         {
             var deep = report != null && page == ViewId.Duplicates && !scannedDeep;
-            string title = report == null ? "从一次只读扫描开始" : deep ? "还没有核验重复内容" : "没有符合条件的项目";
+            string title = report == null ? "从一次只读扫描开始" : deep ? "还没有核验重复内容" :
+                page == ViewId.Suggestions ? "没有需要清理的候选文件" : "没有符合条件的项目";
             var hint = report == null ? "当前范围    " + settings.Root : deep
                 ? "核验时会在本机读取候选文件内容，较大的目录可能需要一些时间。"
                 : $"已扫描 {report!.Files:N0} 个文件，跳过 {report.Skipped:N0} 处。可调整范围或检查扫描详情。";
             var action = report == null ? Button("开始扫描", () => _ = Scan(), "Solid")
                 : deep ? Button("启用内容核验并重扫", () => { settings.Deep = true; SaveOptions(); _ = Scan(); }, "Solid")
+                : page == ViewId.Suggestions && catalog != null ? Button("查看全量清单", ShowInventory)
                 : Button("扫描详情", ShowGaps);
             var center = Stack(Tile(CategoryOf(page), 46), T(title, 18, Ink, true).Space(top: 20),
                 T(hint, 13, Sub, wrap: true).Space(top: 9), action.Space(top: 22));
@@ -138,7 +143,7 @@ public partial class MainWindow
         if (!groups.ContainsKey(selectedGroup) && !HasProjectFilter()) selectedGroup = "";
 
         var layout = Rows(0, 0, -1);
-        if (page is ViewId.Projects or ViewId.Software) layout.Put(ResultTabs());
+        if (page is ViewId.Projects or ViewId.Software or ViewId.Suggestions) layout.Put(ResultTabs());
         var filter = Cols(-1, 0, 0);
         var field = Cols(29, -1, 30);
         field.Put(Symbol("\uE721", 15, Muted));
@@ -162,6 +167,7 @@ public partial class MainWindow
         search.GotKeyboardFocus += (_, _) => searchBox.BorderBrush = Brush("#AAC4F6");
         search.LostKeyboardFocus += (_, _) => searchBox.BorderBrush = Brush(Edge);
         filter.Put(searchBox);
+        if (BySource) selector = filter.Put(SourceSelector().Space(10), 1);
         if (page is ViewId.Projects or ViewId.Duplicates)
         {
             selector = filter.Put(Button("筛选组", GroupPicker, "Action", "\uE71C").Space(10), 1);
@@ -183,7 +189,8 @@ public partial class MainWindow
         var table = Rows(52, 1, -1);
         var header = Cols(-1, 0);
         tally = header.Put(T("", 13, Sub, true));
-        multi = header.Put(Button("选中本组可重建项", BatchPick, "Quiet"), 1);
+        multi = header.Put(page is ViewId.Suggestions or ViewId.Cache ?
+            Button("勾选推荐项", SelectRecommendations, "Quiet") : Button("选中本组可重建项", BatchPick, "Quiet"), 1);
         multi.Visibility = Visibility.Collapsed;
         table.Put(header.Space(18, 0, 10));
         table.Put(Divider(), 0, 1);
@@ -297,8 +304,10 @@ public partial class MainWindow
     {
         if (rows == null) return;
         var items = results.Where(f => f.Size >= Sizes[sizeFilter] && InScope(f) &&
-            (page is not (ViewId.Projects or ViewId.Software) || MatchesTab(f, resultTab))
+            (page is not (ViewId.Projects or ViewId.Software or ViewId.Suggestions) || MatchesTab(f, resultTab))
+            && (!BySource || sourceFilter == "" || CacheTitle(f).Equals(sourceFilter, StringComparison.OrdinalIgnoreCase))
             && (query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || BySource && CacheTitle(f).Contains(query, StringComparison.OrdinalIgnoreCase)
                 || f.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || f.Reason.Contains(query, StringComparison.OrdinalIgnoreCase)));
         items = sortMode switch
         {
@@ -311,6 +320,7 @@ public partial class MainWindow
                     .ThenBy(f => f.IsDirectory ? 0 : f.Category == Category.Iteration ? 1 : 2)
                     .ThenBy(f => f.Group, ByVersion).ThenBy(f => f.Path, ByVersion),
             _ when page == ViewId.Duplicates => items.OrderByDescending(x => x.Size).ThenBy(x => x.Group),
+            _ when page == ViewId.Cache => items.OrderByDescending(IsRecommended).ThenByDescending(x => x.Size),
             _ => items.OrderByDescending(x => x.Size)
         };
         var values = items.Select(f => new ResultLine(this, f)).ToArray();
@@ -328,7 +338,7 @@ public partial class MainWindow
         if (rows?.SelectedItem is not ResultLine current) return;
         focusPath = current.File.Path;
         Inspect(current.File);
-        UpdateCounts();
+        if (page == ViewId.Projects) UpdateCounts();
     }
 
     void ToggleRow(object sender, RoutedEventArgs e)
@@ -391,9 +401,23 @@ public partial class MainWindow
     {
         if (tally == null || multi == null || rows == null) return;
         tally.Text = $"显示 {visible.Count:N0} / {results.Length:N0} 项";
-        if (advice.Count > 0 && visible.Count(advice.ContainsKey) is > 0 and var reviewed)
+        if (page == ViewId.Suggestions)
+        {
+            tally.Text = $"{visible.Count:N0} 项";
+            if (resultTab == ResultTab.Primary)
+                tally.Text += $"    {Bytes(results.Where(f => visible.Contains(f.Path)).Sum(f => f.Size))}";
+        }
+        else if (advice.Count > 0 && visible.Count(advice.ContainsKey) is > 0 and var reviewed)
             tally.Text += $"    AI {reviewed:N0} 项";
         if (page == ViewId.Software) tally.Text += $"    {Bytes(results.Where(f => visible.Contains(f.Path)).Sum(f => f.Size))}";
+        if (page is ViewId.Suggestions or ViewId.Cache)
+        {
+            var pending = VisibleRecommendations().Length;
+            multi.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
+            multi.Content = $"勾选推荐项 ({pending:N0})";
+            multi.ToolTip = "只勾选当前筛选结果中的低风险可重建缓存";
+            return;
+        }
         if (page != ViewId.Projects) return;
         var count = BatchCandidates().Length;
         multi.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;

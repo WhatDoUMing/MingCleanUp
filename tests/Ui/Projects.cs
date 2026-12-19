@@ -32,7 +32,7 @@ internal static partial class Program
             folders.Any(f => f.Path == project && f.Label == "大型工程"), "old and large folders retained in project view");
         Check(MainWindow.ProjectBytes(combined) == folders.Sum(f => f.Size) + new FileInfo(external).Length,
             "combined project total counts project children only once");
-        Check(Read<Dictionary<ViewId, Button>>("nav").Count == 9 &&
+        Check(Read<Dictionary<ViewId, Button>>("nav").ContainsKey(ViewId.Suggestions) &&
             Read<Dictionary<ViewId, TextBlock>>("badges")[ViewId.Projects].Text == combined.Length.ToString(),
             "single project entry in navigation with correct count");
         await Capture("projects-overview");
@@ -62,10 +62,11 @@ internal static partial class Program
         Check(Rows().Single().File.Path == data, "directory drills down to related large files");
         Click("工程迭代");
         Click("大文件");
-        Check(Rows().Length == 2 && Rows().Any(r => r.File.Path == external) && Rows().All(x => !x.CanToggle),
-            "large files outside known projects remain discoverable and locked");
-        Check(Rows().Length == 2 && agent.Calls == before + 1 && Rows().All(r => r.Suggestion == "AI 建议保留"),
-            "all tabs share automatic suggestions and large files remain locked");
+        Check(Rows().Length == 2 && Rows().Single(r => r.File.Path == external) is { CanToggle: true, File.Eligibility: Eligibility.Manual }
+            && !Rows().Single(r => r.File.Path == data).CanToggle,
+            "standalone large file requires review, project binary stays protected");
+        Check(Rows().Length == 2 && agent.Calls == before + 1 && Rows().Single(r => r.File.Path == data).Suggestion == "AI 建议保留" &&
+            Rows().Single(r => r.File.Path == external).Suggestion == "AI 需核对", "all tabs share automatic suggestions with file-specific limits");
         Click("空间概览");
         Later(() => Click("查看全量清单"));
         var list = await Dialog("全量清单");

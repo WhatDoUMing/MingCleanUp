@@ -19,7 +19,7 @@ internal sealed class InventoryDatabase : IDisposable
             Run("PRAGMA cache_size=-16384");
             Run("PRAGMA temp_store=FILE");
             Run("CREATE TABLE files(id INTEGER PRIMARY KEY,path TEXT NOT NULL,bytes INTEGER,mtime INTEGER," +
-                "kind INTEGER,project INTEGER,series INTEGER,fmt TEXT,version INTEGER,alias INTEGER,preview INTEGER)");
+                "kind INTEGER,project INTEGER,series INTEGER,fmt TEXT,version INTEGER,alias INTEGER,preview INTEGER,manual_id TEXT)");
             Run("BEGIN");
         }
         catch { Dispose(); throw; }
@@ -51,9 +51,9 @@ internal sealed class InventoryDatabase : IDisposable
     static void Bind(nint stmt, int index, string text) => Check(sqlite3_bind_text(stmt, index, text, -1, -1));
     static void Bind(nint stmt, int index, long value) => Check(sqlite3_bind_int64(stmt, index, value));
 
-    internal void Add(string path, long size, long modified, int kind, int project, int series, string format, int version, bool alias, bool preview)
+    internal void Add(string path, long size, long modified, int kind, int project, int series, string format, int version, bool alias, bool preview, string manualId)
     {
-        var stmt = Prepare("INSERT INTO files(path,bytes,mtime,kind,project,series,fmt,version,alias,preview) VALUES(?,?,?,?,?,?,?,?,?,?)");
+        var stmt = Prepare("INSERT INTO files(path,bytes,mtime,kind,project,series,fmt,version,alias,preview,manual_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
         Bind(stmt, 1, path);
         Bind(stmt, 2, size);
         Bind(stmt, 3, modified);
@@ -64,6 +64,7 @@ internal sealed class InventoryDatabase : IDisposable
         Bind(stmt, 8, version);
         Bind(stmt, 9, alias ? 1 : 0);
         Bind(stmt, 10, preview ? 1 : 0);
+        Bind(stmt, 11, manualId);
         CheckStep(stmt);
     }
 

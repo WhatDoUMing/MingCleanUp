@@ -9,13 +9,14 @@ namespace MingCleanUp;
 public partial class MainWindow
 {
     const string ProjectPrefix = "project:";
-    enum ResultTab { All, Iterations, Directories, LargeFiles, Apps, Games }
+    enum ResultTab { All, Iterations, Directories, LargeFiles, Apps, Games, Primary, Optional, Retained }
     ResultTab resultTab;
     Button? tabSize;
     Dictionary<string, Finding[]> projects = new(StringComparer.OrdinalIgnoreCase);
 
-    static bool MatchesTab(Finding file, ResultTab tab) => tab switch
+    bool MatchesTab(Finding file, ResultTab tab) => tab switch
     {
+        ResultTab.Primary or ResultTab.Optional or ResultTab.Retained => suggestions.GetValueOrDefault(file) == tab,
         ResultTab.Apps => !file.IsGame,
         ResultTab.Games => file.IsGame,
         ResultTab.Iterations => file.Category == Category.Iteration,
@@ -104,6 +105,7 @@ public partial class MainWindow
             {
                 if (resultTab == tab) return;
                 resultTab = tab;
+                sourceFilter = "";
                 focusPath = null;
                 Navigate(page, false);
             }, "Quiet");
@@ -116,14 +118,21 @@ public partial class MainWindow
                 BorderThickness = new Thickness(0, 0, 0, 2), Margin = new Thickness(0, 0, 10, 0)
             });
         }
-        Add(ResultTab.All, "全部");
-        if (page == ViewId.Software)
+        if (page == ViewId.Suggestions)
         {
+            Add(ResultTab.Primary, "推荐清理");
+            Add(ResultTab.Optional, "需要你决定");
+            Add(ResultTab.Retained, "建议保留");
+        }
+        else if (page == ViewId.Software)
+        {
+            Add(ResultTab.All, "全部");
             Add(ResultTab.Apps, "应用");
             Add(ResultTab.Games, "游戏");
         }
         else
         {
+            Add(ResultTab.All, "全部");
             Add(ResultTab.Iterations, "迭代文件");
             Add(ResultTab.Directories, "工程目录");
             Add(ResultTab.LargeFiles, "大文件");

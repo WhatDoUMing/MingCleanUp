@@ -61,6 +61,7 @@ public partial class MainWindow
         card.Put(art, 2);
         var panel = Box(card, Paper, 16, line: true);
         content.Children.Add(panel);
+        if (report != null) content.Children.Add(SuggestionSummary());
 
         var columns = Cols(-1.22, 18, -1);
         columns.Margin = new Thickness(0, 20, 0, 0);

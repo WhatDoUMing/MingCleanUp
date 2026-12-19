@@ -10,6 +10,7 @@ public sealed record InventoryRow(long Number, string Path, long Bytes, DateTime
     int Project, int Series, string Format, int Version, bool Alias, int Peers, bool HigherVersion, bool NewerPreview)
 {
     public string Id => $"F{Number}";
+    public bool CanReview { get; internal init; }
 }
 
 public sealed class ScanCatalog : IScanInventory, IDisposable
@@ -25,7 +26,8 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
     readonly DateTime now = DateTime.UtcNow;
     readonly Dictionary<string, InventoryRow> display = new(StringComparer.Ordinal);
     const string Fields = "id,path,bytes,mtime,kind,project,series,fmt,version,alias," +
-        "coalesce(members-1,0),version>=0 AND highest>version,preview=1 AND mtime>0 AND latest>mtime";
+        "coalesce(members-1,0),version>=0 AND highest>version,preview=1 AND mtime>0 AND latest>mtime,manual_id<>''";
+    ScanReport? source;
     bool complete;
     public long Excluded { get; private set; }
     public long Files { get; private set; }
@@ -98,7 +100,7 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
     }
 
     public void Observe(string path, long size, DateTime modified, string project, Finding? local, bool alias, bool restricted,
-        bool installed = false)
+        bool installed = false, string manualFileId = "")
     {
         if (complete) throw new InvalidOperationException("扫描索引已完成");
         bool directory = local?.IsDirectory == true;
@@ -118,7 +120,9 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
             : Classify(local, alias);
         int group = local?.NeedsKeeper == true ? Intern(series, local.Group) : 0;
         int version = local == null ? -1 : AgentPlan.Version(local) ?? -1;
-        db.Add(path, size, modified.Ticks, kind, Intern(projects, project), group, format, version, alias, local?.IsPreview == true);
+        db.Add(path, size, modified.Ticks, kind, Intern(projects, project), group, format, version, alias, local?.IsPreview == true,
+            local == null && !installed && !restricted && !alias && project.Length == 0 &&
+            manualFileId.Length > 0 && !AgentPlan.PrivateLocation(path) ? manualFileId : "");
     }
 
     public void Complete(ScanReport report, CancellationToken token)
@@ -134,7 +138,7 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
             db.Run("INSERT OR REPLACE INTO final VALUES(?,?,?)", item.Path, Classify(item, false),
                 item.NeedsKeeper ? Intern(series, item.Group) : 0);
         }
-        db.Run("UPDATE files SET kind=(SELECT kind FROM final WHERE final.path=files.path), " +
+        db.Run("UPDATE files SET manual_id='',kind=(SELECT kind FROM final WHERE final.path=files.path), " +
             "series=(SELECT series FROM final WHERE final.path=files.path) WHERE path IN (SELECT path FROM final) AND alias=0");
         db.Run("CREATE INDEX bySeries ON files(series) WHERE series>0");
         db.Run("CREATE TABLE related(series INTEGER PRIMARY KEY, members INTEGER, highest INTEGER, latest INTEGER)");
@@ -164,13 +168,32 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
         db.Run("PRAGMA query_only=ON");
         projects.Clear();
         series.Clear();
+        source = report;
         complete = true;
     }
 
     static InventoryRow Read(InventoryDatabase.Row row) =>
         new(row.Num(0), row.Text(1), row.Num(2), new DateTime(row.Num(3), DateTimeKind.Utc),
             $"C{row.Num(4)}", (int)row.Num(5), (int)row.Num(6), row.Text(7), (int)row.Num(8), row.Num(9) != 0,
-            (int)row.Num(10), row.Num(11) != 0, row.Num(12) != 0);
+            (int)row.Num(10), row.Num(11) != 0, row.Num(12) != 0) { CanReview = row.Num(13) != 0 };
+
+    public Finding ManualFile(ScanReport scan, InventoryRow row)
+    {
+        lock (gate)
+        {
+            if (!complete || scan != source || !row.CanReview || row != Get(row.Number))
+                throw new InvalidOperationException("文件不属于本次可核对清单。");
+            var id = db.Select("SELECT manual_id FROM files WHERE id=? AND manual_id<>''", r => r.Text(0), row.Number).Single();
+            var file = new Finding
+            {
+                Path = row.Path, FileId = id, ModifiedUtc = row.Modified, Size = row.Bytes,
+                Category = Category.Other, Eligibility = Eligibility.Manual, IsPersonal = true,
+                Label = "手动选择的文件", Reason = "由你从全量清单中指定。请确认内容、用途及备份。"
+            };
+            scan.ManualFiles.Add(file);
+            return file;
+        }
+    }
 
     public IReadOnlyList<InventoryRow> Page(string? cohort, long offset, int count, string search = "",
         int project = 0, int group = 0, string order = "id")
@@ -213,6 +236,6 @@ public sealed class ScanCatalog : IScanInventory, IDisposable
 
     public void Dispose()
     {
-        lock (gate) db.Dispose();
+        lock (gate) { source = null; db.Dispose(); }
     }
 }

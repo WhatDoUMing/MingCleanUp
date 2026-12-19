@@ -30,6 +30,7 @@ internal static partial class Tests
         try
         {
             AgentChecks().GetAwaiter().GetResult();
+            ManualSelection();
             Basic();
             Halt();
             Guard();
